@@ -163,7 +163,6 @@ def main():
         {"file": "public/app.js", "data": minify_text("public/app.js", read_text(f"{APP_DIR}/public/app.js")), "encoding": "utf-8"},
         {"file": "public/viewer3d.js", "data": _min_viewer3d(read_text(f"{APP_DIR}/public/viewer3d.js")), "encoding": "utf-8"},
         {"file": "api/changan.js", "data": minify_text("api/changan.js", read_text(f"{APP_DIR}/api/changan.js")), "encoding": "utf-8"},
-        {"file": "api/verify.js", "data": minify_text("api/verify.js", read_text(f"{APP_DIR}/api/verify.js")), "encoding": "utf-8"},
         {"file": "vercel.json", "data": read_text(f"{APP_DIR}/vercel.json"), "encoding": "utf-8"},
         {"file": "package.json", "data": read_text(f"{APP_DIR}/package.json"), "encoding": "utf-8"},
     ]

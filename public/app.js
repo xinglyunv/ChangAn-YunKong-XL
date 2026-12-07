@@ -1,16 +1,16 @@
-/* 长安车控 · 免费版 — 前端只调同源 /api/changan 与 /api/verify，不直连长安官方接口。
-   不写任何密钥 / app_id。token 只存 localStorage，PIN 只存 sessionStorage。
+/* 长安车控 · 免费版 — 前端只调同源 /api/changan（长安）与飞鸟快验 /Api + 管理后台 /admin/api。
+   不写任何密钥 / app_id / 盐。token 只存 localStorage，PIN 只存 sessionStorage。
    读接口随 body 带 refreshToken：长安返回 code==2 时代理自动刷新一次再重试，
    成功响应多带 newToken / newRefreshToken，前端收到后立即更新 localStorage。 */
 (function () {
   'use strict';
-  var VERSION = '1.0.2';
-  // 原生跑在 capacitor://localhost，相对路径调不到接口：XXAuth（/api/verify）
+  var VERSION = '1.0.3';
+  // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
   var API_BASE = (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? 'https://changan-car-control-free.vercel.app' : '';
   function apiUrl(p) { return API_BASE + p; }
-  var LS = { token: 'changan_token', refresh: 'changan_refresh', phone: 'changan_phone', theme: 'changan_theme', wallpaper: 'changan_wallpaper', device: 'changan_device_id', air: 'changan_air_on', xxcard: 'changan_xxcard' };
+  var LS = { token: 'changan_token', refresh: 'changan_refresh', phone: 'changan_phone', theme: 'changan_theme', wallpaper: 'changan_wallpaper', device: 'changan_device_id', air: 'changan_air_on', fntok: 'changan_fntoken', fnka: 'changan_fnka' };
   var SS = { pin: 'changan_pin' };
   var ALLOWED = ['LockDoor', 'UnLockDoor', 'OpenWindow', 'CloseWindow', 'WindowSlit', 'SkyWindowLiftUp', 'OpenDormer', 'CloseDormer', 'RemoteSearchCar', 'OpenEngine', 'CloseEngine', 'FlashLight'];
 
@@ -22,7 +22,7 @@
     airOn: localStorage.getItem(LS.air) === '1',
     seatHeat: { fl: 0, fr: 0 }, fan: 0, circ: '内循环', defFront: false, defRear: false,
     locked: null, fuelMode: 'pct', engOn: false, body: null, grown: false,
-    donateQr: { wechat: '', alipay: '' }, contact: '', loginMode: ''
+    donateQr: { wechat: '', alipay: '' }, contact: ''
   };
 
   /* ---------- 车型 → 3D 模型 ---------- */
@@ -107,67 +107,91 @@
     if (!id) { id = 'web-' + Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem(LS.device, id); }
     return id;
   }
-  // 卡密会话：登录即激活并开始计时，心跳维持在线。
-  // 后台 login_mode=card_only、bind_machine=true，心跳间隔取 /init 的 heartbeat_interval。
-  var xxCard = { no: null, hbTimer: null, hbInterval: 30, expiresAt: null };
-  function xxPost(path, body) {
-    return fetch(apiUrl('/api/verify?path=' + path), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Anon-ID': deviceId() }, body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+  /* ---------- 飞鸟快验 + 管理后台（自建验证）----------
+     生产地址统一 https://xinglyun.mooo.com：飞鸟走 /Api?AppId=...，管理后台走 /admin/api/...。
+     Api 名 = MD5(方法名+服务端盐)小写；盐只存服务端，真实盐下来后只换 FN_API 这张表。
+     下表用测试盐 fn-test-salt 算出，仅供本地 mock 测试。Token 走 Token 请求头，无 Token 调用不带头。
+     成功时服务端 Status 原样回显请求随机数；106/109=Token 失效；210=未登录。 */
+  var FN_BASE = 'https://xinglyun.mooo.com';
+  // 上线填：飞鸟后台应用 AppId
+  var FN_APPID = '';
+  var NETERR = '网络请求失败';
+  var FN_API = { GetToken: '2f31dc01280e8b53e65458495e5f4a6b', UserLogin: '94e53e8f8b1bcd7a6becdc3bb05e6c9c', HeartBeat: 'f8b4a142999bde6ec59f857627f12af1', UseKa: 'fb08722701a4ea5577c4f5b9ea9e0824', GetAppPublicData: '4464dd146767a7328eaa9e8fc30fa103', GetPublicData: 'e6e64b62304afbf03bf906a495b1a2a9', GetAppUserInfo: '706934edc723c8f492319a264ad3b7bd', IsLogin: '120d5de46c172f3c1fed6f3e3f061ae6', LogOut: '0c6ff26582dc9b2a008c84b08a63dbf9' };
+  // 紧凑 MD5：只用于把设备码算成绑定 Key（32 位 hex，≤191 字符）；盐不进客户端，Api 名不现场算。
+  function md5(s) {
+    var H = [1732584193, -271733879, -1732584194, 271733878], K = [], D = '07121722071217220712172207121722050914200509142005091420050914200411162304111623041116230411162306101521061015210610152106101521', i;
+    for (i = 0; i < 64; i++) K[i] = Math.abs(Math.sin(i + 1)) * 4294967296 | 0;
+    function rol(v, n) { return v << n | v >>> (32 - n); }
+    // 入参恒为 ASCII 设备码，不做 UTF-8 编码
+    var b = s, l = b.length, m = [], j;
+    for (i = 0; i < l; i++) m[i >> 2] |= b.charCodeAt(i) << ((i % 4) * 8);
+    m[l >> 2] |= 0x80 << ((l % 4) * 8); m[(((l + 8) >> 6) + 1) * 16 - 2] = l * 8;
+    for (var o = 0; o < m.length; o += 16) {
+      var A = H.slice(), F, G;
+      for (i = 0; i < 64; i++) {
+        var r = i >> 4;
+        if (r === 0) { F = (A[1] & A[2]) | (~A[1] & A[3]); G = i; }
+        else if (r === 1) { F = (A[3] & A[1]) | (~A[3] & A[2]); G = (5 * i + 1) % 16; }
+        else if (r === 2) { F = A[1] ^ A[2] ^ A[3]; G = (3 * i + 5) % 16; }
+        else { F = A[2] ^ (A[1] | ~A[3]); G = (7 * i) % 16; }
+        var t = A[3]; A[3] = A[2]; A[2] = A[1];
+        A[1] = A[1] + rol(A[0] + F + K[i] + (m[o + G] | 0), +D.substr(i * 2, 2)) | 0; A[0] = t;
+      }
+      for (j = 0; j < 4; j++) H[j] = H[j] + A[j] | 0;
+    }
+    var o = ''; for (j = 0; j < 4; j++) for (i = 0; i < 4; i++) o += ('0' + ((H[j] >> (i * 8)) & 255).toString(16)).slice(-2);
+    return o;
   }
-  function stopXxHeartbeat() { if (xxCard.hbTimer) { clearInterval(xxCard.hbTimer); xxCard.hbTimer = null; } }
-  function startXxHeartbeat() {
-    stopXxHeartbeat();
-    xxHeartbeat();
-    xxCard.hbTimer = setInterval(xxHeartbeat, xxCard.hbInterval * 1000);
-  }
-  async function xxHeartbeat() {
-    if (!xxCard.no) return;
+  var fn = { tok: '', ka: '', hb: 0, hbInt: 30, mode: '' };
+  fn.tok = localStorage.getItem(LS.fntok) || ''; fn.ka = localStorage.getItem(LS.fnka) || '';
+  function fnSt() { return 10000 + Math.random() * 90000 | 0; }
+  function fnOk(j, st) { return j && j.Status === st; }
+  // 飞鸟 /Api 调用：Token 走请求头；106/109 时重取 Token 各重试一次；网络失败返回 net:true。
+  async function fnCall(name, body, retried, tok) {
+    if (!FN_APPID) return { ok: false, net: false, code: 0, msg: '' };
+    var st = fnSt(), b = Object.assign({ Api: FN_API[name], Time: Date.now() / 1e3 | 0, Status: st }, body);
+    var h = {}, t = tok || fn.tok;
+    if (t && name !== 'GetToken') h.Token = t;
+    var j;
     try {
-      var j = await xxPost('card/heartbeat', { card_no: xxCard.no, machine_code: deviceId() });
-      if (!j || j.code !== 0 || !j.data || j.data.valid === false) { xxCardDrop('卡密会话已失效，请重新验证'); return; }
-      if (j.data.expires_at) xxCard.expiresAt = j.data.expires_at;
-    } catch (e) { /* 网络抖动不立即掉线，等下次心跳 */ }
+      var r = await fetch(FN_BASE + '/Api?AppId=' + FN_APPID, { method: 'POST', headers: h, body: JSON.stringify(b) });
+      j = await r.json();
+    } catch (e) { return { ok: false, net: true, code: 0, msg: NETERR }; }
+    if (fnOk(j, st)) {
+      if (name === 'GetToken' && j.Data && j.Data.Token) { fn.tok = j.Data.Token; try { localStorage.setItem(LS.fntok, fn.tok); } catch (e) {} }
+      return { ok: true, data: j.Data || {} };
+    }
+    if ((j.Status === 106 || j.Status === 109) && !retried && name !== 'GetToken') {
+      fn.tok = ''; try { localStorage.removeItem(LS.fntok); } catch (e) {}
+      if ((await fnCall('GetToken')).ok) return fnCall(name, body, true);
+    }
+    return { ok: false, net: false, code: j.Status || 0, msg: j.Msg || '' };
   }
-  function xxCardDrop(msg) {
-    stopXxHeartbeat();
-    xxCard.no = null; xxCard.expiresAt = null;
-    try { localStorage.removeItem(LS.xxcard); } catch (e) {}
+  function fnHbStop() { if (fn.hb) { clearInterval(fn.hb); fn.hb = null; } }
+  function fnHbStart() { fnHbStop(); fnHb(); fn.hb = setInterval(fnHb, fn.hbInt * 1e3); }
+  async function fnHb() {
+    if (!FN_APPID) return;
+    if (!fn.tok && !(await fnCall('GetToken')).ok) return;
+    var r = await fnCall('HeartBeat');
+    if (!r.ok) { if (r.code === 210 && fn.mode === 'card_only') fnDrop('登录已失效'); return; }
+    if (r.data && r.data.Status === 3) fnDrop('会员已到期');
+  }
+  function fnDrop(msg) {
+    fnHbStop();
+    fn.tok = ''; fn.ka = '';
+    try { localStorage.removeItem(LS.fntok); localStorage.removeItem(LS.fnka); } catch (e) {}
     if (msg) toast(msg);
     if (state.token) showGate();
   }
-  /* ---------- 卡密验证流程：长安登录成功后，后台自动用已绑设备码查卡密状态 ----------
-     通过 → 直接进首页（心跳在后台跑）；没通过 → 跳单独的卡密验证页。
-     只有 login_mode=card_only 才走这套；free 直接放行，不查卡、不发心跳。 */
-  // 读当前登录模式：free 不需要卡密验证，card_only 才需要。
-  async function cardGateRequired() {
-    if (state.loginMode === 'free') return false;
-    if (state.loginMode === 'card_only') return true;
-    if (window.ChanganDirect) return false;
-    try {
-      var did = deviceId();
-      var r = await fetch(apiUrl('/api/verify?path=init&platform=web&version=' + VERSION + '&device_id=' + encodeURIComponent(did)), { headers: { 'X-Anon-ID': did } });
-      var j = await r.json();
-      var m = j && j.data && j.data.auth && j.data.auth.login_mode;
-      state.loginMode = m ? String(m) : '';
-      return state.loginMode === 'card_only';
-    } catch (e) { return false; }
+  function fnBye() {
+    fnHbStop();
+    // 0,0 为 body/retried 占位
+    if (fn.tok && FN_APPID) fnCall('LogOut', 0, 0, fn.tok);
+    fn.tok = '';
+    try { localStorage.removeItem(LS.fntok); } catch (e) {}
   }
-  async function checkCardGate() {
-    if ((await cardGateRequired()) === false) return true;
-    var saved = null;
-    try { saved = localStorage.getItem(LS.xxcard); } catch (e) {}
-    if (!saved) return false;
-    try {
-      var j = await xxPost('card/heartbeat', { card_no: saved, machine_code: deviceId() });
-      if (j && j.code === 0 && j.data && j.data.valid !== false) {
-        xxCard.no = saved; xxCard.expiresAt = j.data.expires_at;
-        startXxHeartbeat();
-        return true;
-      }
-    } catch (e) { /* 网络失败按未通过处理，进验证页重试 */ }
-    try { localStorage.removeItem(LS.xxcard); } catch (e) {}
-    xxCard.no = null; xxCard.expiresAt = null;
-    return false;
-  }
+  // 卡号充值：把一张新卡充到当前在线账号（User 留空即充自己）；暂无充值入口，先备好接口。
+  function fnUseKa(k) { return fnCall('UseKa', { Ka: k, User: '', InviteUser: '' }); }
   function renderGateContact() {
     var el = $('gateContactText');
     if (el) el.textContent = state.contact ? state.contact : '联系方式未设置';
@@ -182,69 +206,95 @@
     hide($('gatePage')); show($('app')); show($('tabbar'));
     showPane('status'); loadLocation(false); loadTrips();
   }
+  // card_only 才拦：已存卡密 + Token 有效（GetAppUserInfo）直接进；断网 fail-open 留在应用内，心跳恢复后复核。
+  async function checkFnGate() {
+    if (fn.mode !== 'card_only') return true;
+    if (!fn.ka) return false;
+    if (!fn.tok && !(await fnCall('GetToken')).ok) return true;
+    var r = await fnCall('GetAppUserInfo');
+    if (r.ok) { fnHbStart(); return true; }
+    if (r.net) return true;
+    return false;
+  }
+  // 卡密登录：AppType 3/4 卡号模式无密码；Key 取设备码 MD5（32 位 hex）。
   async function gateVerify() {
     var input = $('gateInput');
     var no = ((input && input.value) || '').trim().toUpperCase();
     var err = $('gateErr');
     if (err) hide(err);
-    if (!no) { if (err) { err.textContent = '请先输入卡密'; show(err); } return; }
+    if (!no) { if (err) { err.textContent = '请输入卡密'; show(err); } return; }
     var btn = $('gateBtn'); if (btn) btn.disabled = true;
     try {
-      var j = await xxPost('card/login', { card_no: no, machine_code: deviceId(), bind_machine: true, max_devices: 1 });
-      if (!j || j.code !== 0) {
-        var msg = (j && j.message) || '未知错误';
-        if (err) { err.textContent = '验证失败：' + msg + '，请检查卡号后重新输入'; show(err); }
-        else toast('验证失败：' + msg);
+      if (!fn.tok) await fnCall('GetToken'); // 登录须先有 Token 行（无 Token 调登录绑不上在线信息）
+      var r = await fnCall('UserLogin', { UserOrKa: no, PassWord: '', Key: md5(deviceId()), Tab: '', AppVer: VERSION });
+      // Token 已是该卡会话（重复点按）直接放行
+      if (!r.ok && /已登陆/.test(r.msg || '')) r = { ok: true, data: {} };
+      if (!r.ok) {
+        var m = r.net ? NETERR : ('验证失败：' + (r.msg || ''));
+        if (err) { err.textContent = m; show(err); } else toast(m);
         return;
       }
-      xxCard.no = no; xxCard.expiresAt = j.data && j.data.expires_at;
-      try { localStorage.setItem(LS.xxcard, no); } catch (e) {}
+      fn.ka = no; try { localStorage.setItem(LS.fnka, no); } catch (e) {}
       toast('卡密验证通过');
-      startXxHeartbeat();
+      fnHbStart();
       enterApp();
     } catch (e) {
-      if (err) { err.textContent = '网络请求失败，请检查网络后重试'; show(err); }
-      else toast('网络请求失败');
+      if (err) { err.textContent = NETERR; show(err); } else toast(NETERR);
     } finally { if (btn) btn.disabled = false; }
   }
-  // 验证服务只在后台静默跑：有公告才弹横幅、有新版本才弹更新提示，其他什么都不显示。
-  async function verifyInit() {
+  async function fnAdmin(p) {
     try {
-      var did = deviceId();
-      var sg; try { sg = AbortSignal.timeout(5e3); } catch (e) {}
-      var r = await fetch(apiUrl('/api/verify?path=init&platform=web&version=' + VERSION + '&device_id=' + encodeURIComponent(did)), { headers: { 'X-Anon-ID': did }, signal: sg });
-      var j = await r.json();
-      if (!j || j.code !== 0 || !j.data) return;
-      var d = j.data;
-      if (d.auth && d.auth.login_mode) {
-        state.loginMode = String(d.auth.login_mode);
-        if (state.loginMode === 'card_only' && state.token && !xxCard.no) checkCardGate().then(function (o) { if (!o) showGate(); });
+      var r = await fetch(FN_BASE + '/admin/api/' + p, { signal: AbortSignal.timeout(5e3) });
+      return await r.json();
+    } catch (e) { return null; }
+  }
+  // 专属云变量：非 VIP 变量凭 Token 即可取；210（须登录）时退回公共变量。
+  async function fnVars() {
+    var names = ['donate_qrcode_wechat', 'donate_qrcode_alipay', 'donate_enabled', 'contact_info'], v = {};
+    for (var n of names) {
+      var r = await fnCall('GetAppPublicData', { Name: n });
+      if (!r.ok && r.code === 210) r = await fnCall('GetPublicData', { Name: n });
+      if (r.ok && r.data) v[n] = r.data[n];
+    }
+    state.donateQr.wechat = v.donate_qrcode_wechat || '';
+    state.donateQr.alipay = v.donate_qrcode_alipay || '';
+    state.contact = v.contact_info || '';
+    var ds = $('donateSection');
+    if (ds) ds.classList.toggle('hidden', (v.donate_enabled + '').trim().toLowerCase() === 'false');
+    renderGateContact();
+  }
+  // 验证服务只在后台静默跑：有公告才弹横幅、有新版本才弹更新提示，其他什么都不显示。
+  async function fnInit() {
+    try {
+      var cfg = await fnAdmin('config');
+      if (cfg) {
+        if (cfg.login_mode) fn.mode = cfg.login_mode;
+        if (cfg.heartbeat_interval) fn.hbInt = cfg.heartbeat_interval | 0 || 30;
       }
-      if (d.security && d.security.heartbeat_interval) { xxCard.hbInterval = Number(d.security.heartbeat_interval) || 30; if (xxCard.no) startXxHeartbeat(); }
-      if (d.variables && typeof d.variables === 'object') {
-        state.donateQr.wechat = String(d.variables.donate_qrcode_wechat || '');
-        state.donateQr.alipay = String(d.variables.donate_qrcode_alipay || '');
-        state.contact = String(d.variables.contact_info || '');
-        // 捐赠区开关：变量明确为 false 才隐藏；没填/其他值都显示。
-        var ds = $('donateSection');
-        if (ds) ds.classList.toggle('hidden', String(d.variables.donate_enabled == null ? '' : d.variables.donate_enabled).trim().toLowerCase() === 'false');
-        renderGateContact();
+      if (!FN_APPID) return;
+      if (fn.mode === 'card_only') {
+        if (state.token) checkFnGate().then(function (o) { if (!o) showGate(); });
+      } else {
+        await fnCall('GetToken');
+        fnHbStart();
       }
-      if (d.latest_version) {
-        setText('latestVer', 'v' + d.latest_version + '（当前 v' + VERSION + '）');
-        if (cmpVer(String(d.latest_version), VERSION) > 0) {
-          setText('updateText', '最新版本 v' + d.latest_version + '，当前 v' + VERSION + '，请留意后续更新。');
+      fnVars();
+      if (!cfg || cfg.announcements_enabled !== false) {
+        var an = await fnAdmin('announcements');
+        if (an && Array.isArray(an.announcements) && an.announcements.length) {
+          var a = an.announcements[0];
+          setText('announceText', a.title ? (a.title + '：' + (a.content || '')) : (a.content || ''));
+          show($('announceBar'));
+        }
+      }
+      var ver = await fnAdmin('version');
+      if (ver && ver.latest_version) {
+        setText('latestVer', 'v' + VERSION + ' → v' + ver.latest_version);
+        if (cmpVer(ver.latest_version, VERSION) > 0) {
+          setText('updateText', '新版本 v' + ver.latest_version + '，当前 v' + VERSION);
           show($('updateModal'));
         }
       }
-      if (Array.isArray(d.announcements) && d.announcements.length) {
-        var a = d.announcements[0];
-        setText('announceText', a.title ? (a.title + '：' + (a.content || '')) : (a.content || ''));
-        show($('announceBar'));
-      }
-      try {
-        await fetch(apiUrl('/api/verify?path=version/check'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Anon-ID': did }, body: JSON.stringify({ version: VERSION, platform: 'web', device_id: did }) });
-      } catch (e) { /* 忽略 */ }
     } catch (e) { /* 验证服务不可用也不影响车控，静默 */ }
   }
   function cmpVer(a, b) {
@@ -362,6 +412,7 @@
     finally { btn.disabled = false; btn.textContent = '登录并绑定车辆'; }
   }
   function logout() {
+    fnBye();
     ['changan_token', 'changan_refresh', 'changan_phone'].forEach(function (k) { localStorage.removeItem(k); });
     sessionStorage.removeItem(SS.pin);
     state.token = ''; state.refreshToken = ''; state.phone = ''; state.cars = []; state.carId = ''; state.statusData = null;
@@ -372,6 +423,7 @@
   }
   // token 彻底过期（刷新也救不回来）：清掉旧 token，回登录页重登。
   function sessionExpired() {
+    fnBye();
     ['changan_token', 'changan_refresh', 'changan_phone'].forEach(function (k) { localStorage.removeItem(k); });
     sessionStorage.removeItem(SS.pin);
     state.token = ''; state.refreshToken = ''; state.phone = ''; state.cars = []; state.carId = ''; state.statusData = null;
@@ -408,7 +460,7 @@
         toast('账号下未绑定车辆');
       }
       // 长安登录成功后，后台自动查卡密：通过进首页，没通过跳卡密验证页
-      var ok = await checkCardGate();
+      var ok = await checkFnGate();
       if (ok) { showPane('status'); await refreshStatus(true); loadLocation(false); loadTrips(); }
       else showGate();
       endSplash();
@@ -1533,7 +1585,7 @@
     watchSystemTheme();
     applyWallpaper();
     renderAir();
-    verifyInit();
+    fnInit();
     if (state.token) { loadCars(); } else { setLoggedIn(false); endSplash(); }
     setTimeout(function () { if (!splash) return; if (state.token) { if (netDown) netWait(); } else { endSplash(); setLoggedIn(false); } }, 9e3);
   }
