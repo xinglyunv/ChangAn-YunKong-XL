@@ -29,7 +29,7 @@ jobs:
       - name: 归档（不签名）
         run: |
           xcodebuild -project ios/App/App.xcodeproj \
-            -target App \
+            -scheme App \
             -destination 'generic/platform=iOS' \
             -archivePath build/App.xcarchive \
             archive CODE_SIGNING_ALLOWED=NO
