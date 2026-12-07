@@ -1,0 +1,49 @@
+name: iOS IPA（未签名，自签安装）
+
+# 手动触发：Actions 页选这个工作流 → Run workflow。
+# 产物是未签名 IPA，下载后用自己的 Apple ID 自签安装（AltStore / Sideloadly），7 天续签一次。
+# 全程不签名、不需要开发者证书、不需要任何密钥。
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: 取代码
+        uses: actions/checkout@v4
+
+      - name: 装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 装依赖
+        run: npm ci
+
+      - name: 同步 Capacitor iOS 工程（网页 + 13 个本地车模）
+        run: npx cap sync ios
+
+      - name: 归档（不签名）
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj \
+            -target App \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/App.xcarchive \
+            archive CODE_SIGNING_ALLOWED=NO
+
+      - name: 打包未签名 IPA
+        run: |
+          mkdir -p Payload
+          cp -r build/App.xcarchive/Products/Applications/App.app Payload/
+          zip -r changan-car-control-unsigned.ipa Payload
+          ls -lh changan-car-control-unsigned.ipa
+
+      - name: 上传 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: changan-car-control-unsigned-ipa
+          path: changan-car-control-unsigned.ipa
+          if-no-files-found: error

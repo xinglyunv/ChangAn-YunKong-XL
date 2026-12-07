@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#08090d">
+<title>长安车控</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="wallpaper"></div>
+<div class="bg"></div>
+
+<!-- ================= 登录页 ================= -->
+<div id="loginPage" class="page login">
+  <div class="logo">长安车控</div>
+  <div class="sub">登录长安车主账号，即可在本机远程控制车辆。<br>登录态只保存在这台手机上。</div>
+  <form id="loginForm">
+    <div class="field"><input id="phoneInput" type="tel" inputmode="numeric" maxlength="11" placeholder="手机号" autocomplete="tel"></div>
+    <div class="field">
+      <input id="codeInput" type="number" inputmode="numeric" maxlength="6" placeholder="短信验证码" autocomplete="one-time-code">
+      <button type="button" class="mini" id="sendCodeBtn">获取验证码</button>
+    </div>
+    <button class="btn" id="loginBtn" type="submit">登录并绑定车辆</button>
+  </form>
+  <div class="foot">接口来自长安官方开放平台，不经过任何第三方服务器</div>
+</div>
+
+<!-- ================= 卡密页 ================= -->
+<div id="gatePage" class="page login hidden">
+  <div class="logo">请输入卡密</div>
+  <div class="sub">一台设备绑定一个卡密，验证后即可使用。</div>
+  <div class="field"><input id="gateInput" type="text" placeholder="卡密，如 XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+  <div class="cf-d hidden" id="gateErr" style="color:#ff8f8f"></div>
+  <button class="btn" id="gateBtn" type="button">验证并进入</button>
+  <div class="foot" id="gateContact">联系方式：<span id="gateContactText">联系方式未设置</span></div>
+</div>
+
+<!-- ================= 主应用 ================= -->
+<div id="app" class="page hidden">
+  <!-- 九号布局顶栏在首页 pane 内（随滚动收起成液态玻璃顶栏） -->
+
+  <!-- ===== 车况 / 首页（九号布局） ===== -->
+  <section class="pane" data-pane="status">
+    <!-- 顶栏：车名下拉 + 消息（红点） -->
+    <div class="nb-top rv" id="nbTop">
+      <button class="nb-car" id="carNameBtn" type="button"><span id="carName">未绑定车辆</span><span class="nb-tri">▾</span></button>
+      <button class="nb-msg" id="msgBtn" type="button" aria-label="消息">
+        <svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg>
+        <i class="nb-dot hidden" id="msgDot"></i>
+      </button>
+    </div>
+    <!-- 换车下拉 -->
+    <div class="nb-menu hidden" id="carMenu"></div>
+    <!-- 大数字：剩余油量 + 信号/蓝牙 + 油量条 + 续航 -->
+    <div class="nb-hero rv" id="fuelHero">
+      <div class="nb-numrow">
+        <button class="nb-num" id="fuelNumBtn" type="button"><span id="sFuel">--</span><small id="sFuelUnit">%</small><span class="nb-arrow">›</span></button>
+        <div class="nb-sig">
+          <svg class="nb-bars" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="14" width="3" height="7" rx="1"/><rect x="8.5" y="10" width="3" height="11" rx="1"/><rect x="14" y="6" width="3" height="15" rx="1"/><rect x="19.5" y="3" width="3" height="18" rx="1" opacity=".45"/></svg>
+          <span class="nb-bt"><svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11-5.5 3.5v-14l5.5 3.5-11 11"/></svg></span>
+        </div>
+      </div>
+      <div class="nb-bar"><i id="sFuelBar" style="width:0%"><svg class="nb-wave" viewBox="0 0 240 4" preserveAspectRatio="none"><path d="M0,2 Q7.5,0 15,2 T30,2 T45,2 T60,2 T75,2 T90,2 T105,2 T120,2 T135,2 T150,2 T165,2 T180,2 T195,2 T210,2 T225,2 T240,2 V4 H0 Z"/></svg></i></div>
+      <div class="nb-range">续航 <span id="sRangeKm">--</span> km</div>
+    </div>
+    <div class="flags hide" id="carFlags"></div>
+
+    <div class="stage rv" id="stage">
+      <div class="wm" aria-hidden="true">CHANGAN</div>
+      <canvas id="vehicle3d"></canvas>
+      <div class="stage-fallback hidden" id="stageFallback">3D 车模加载失败，请检查网络后刷新</div>
+      <div class="overlay" id="overlay"></div>
+      <button class="topview-btn" id="topViewBtn" type="button">俯视 · 胎压</button>
+      <div class="hint" id="stageHint">拖动旋转 · 点击俯视看胎压</div>
+    </div>
+
+    <!-- 大卡片：上排解锁/滑动启动车辆/锁车 + 分割线 + 下排车窗留缝/天窗/空调页面 -->
+    <div class="nb-card rv" id="nbCard">
+      <div class="nb-row">
+        <button class="nb-act" id="unlockBtn" type="button">
+          <span class="nb-ico"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.3"/></svg></span>
+          <span class="nb-lb">解锁</span>
+        </button>
+        <div class="nb-slide" id="slideStart">
+          <div class="nb-track" id="slideTrack">
+            <div class="nb-fill" id="slideFill"></div>
+            <div class="nb-knob" id="slideKnob"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.5a8 8 0 1 0 11.4 0"/></svg></div>
+          </div>
+          <div class="nb-slide-label" id="slideLabel">滑动启动车辆</div>
+        </div>
+        <button class="nb-act" id="lockBtn" type="button">
+          <span class="nb-ico"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+          <span class="nb-lb">锁车</span>
+        </button>
+      </div>
+      <div class="nb-div"></div>
+      <div class="nb-row">
+        <button class="nb-act" id="slitBtn" type="button">
+          <span class="nb-ico"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M5 10h14"/><path d="M9 7h6"/></svg></span>
+          <span class="nb-lb">车窗留缝</span>
+        </button>
+        <button class="nb-act" id="sunroofBtn" type="button">
+          <span class="nb-ico"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="3"/><rect x="8" y="10" width="8" height="4" rx="1"/></svg></span>
+          <span class="nb-lb">天窗</span>
+        </button>
+        <button class="nb-act" id="airPageBtn" type="button">
+          <span class="nb-ico"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 7.5l14 9M19 7.5l-14 9"/></svg></span>
+          <span class="nb-lb">空调页面</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 数据小卡：胎压 / 油耗 / 温度 -->
+    <div class="nb-mini rv">
+      <div class="nb-m" id="statTire">
+        <div class="nb-mv"><span id="sTire">--</span></div>
+        <div class="nb-mk" id="sTireSub">胎压</div>
+      </div>
+      <div class="nb-m" id="statOil">
+        <div class="nb-mv"><span id="sOil">--</span><small id="sOilUnit">L/100km</small></div>
+        <div class="nb-mk" id="sOilK">平均油耗</div>
+      </div>
+      <div class="nb-m" id="statTemp">
+        <div class="nb-mv"><span id="sTemp">--</span><small>℃</small></div>
+        <div class="nb-mk">车外温度</div>
+      </div>
+    </div>
+
+    <!-- 两张卡：位置 + 最近行程 -->
+    <div class="nb-duo rv">
+      <div class="nb-loc" id="locCard" data-goto="location" tabindex="0">
+        <div class="nb-loc-map"><span class="nb-pin"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></svg></span></div>
+        <div class="nb-loc-addr" id="nbLocAddr">位置未获取</div>
+      </div>
+      <div class="nb-trip" id="tripCard" data-goto="trips" tabindex="0">
+        <div class="nb-trip-hd">最近行程<span class="nb-trip-go">›</span></div>
+        <div class="nb-trip-km"><span id="nbTripKm">--</span><small>km</small></div>
+        <div class="nb-trip-total">总里程 <b id="nbTripTotal">--</b> km</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 控车：正方形同心圆液态玻璃卡片 ===== -->
+  <section class="pane hidden" data-pane="control">
+    <div class="page-title">控车</div>
+    <div class="page-sub" id="controlSub">未绑定车辆</div>
+    <div class="ctl-tabs" id="ctlTabs"></div>
+  </section>
+
+  <!-- ===== 位置 ===== -->
+  <section class="pane hidden" data-pane="location">
+    <div class="page-title">车辆位置</div>
+    <div class="page-sub">坐标来自车端 GPS，停放状态下可能漂移几十米</div>
+    <div class="loc-addr" id="locAddr">未获取</div>
+    <div class="loc-grid">
+      <div class="loc-cell"><span>经度</span><b id="locLng">--</b></div>
+      <div class="loc-cell"><span>纬度</span><b id="locLat">--</b></div>
+      <div class="loc-cell"><span>车速</span><b id="locSpeed">--</b></div>
+      <div class="loc-cell"><span>更新时间</span><b id="locTime">--</b></div>
+    </div>
+    <button class="btn" id="locMapBtn" type="button">在地图 App 打开</button>
+    <button class="btn ghost" id="locRefreshBtn" type="button">刷新位置</button>
+    <div class="loc-note" id="locNote">位置接口暂不可用时显示未获取。</div>
+  </section>
+
+  <!-- ===== 行程 ===== -->
+  <section class="pane hidden" data-pane="trips">
+    <div class="page-title">行程</div>
+    <div class="trip-bar">
+      <button class="trip-nav" id="tripPrev" type="button">‹</button>
+      <input class="trip-date" id="tripDate" type="date">
+      <button class="trip-nav" id="tripNext" type="button">›</button>
+    </div>
+    <div class="sec"><h2>当日行程</h2></div>
+    <div id="tripList"><p class="muted">未获取</p></div>
+    <div class="sec"><h2>操作记录</h2><span>最近 20 条</span></div>
+    <div id="historyList"><p class="muted">未获取</p></div>
+  </section>
+
+  <!-- ===== 轨迹 ===== -->
+  <section class="pane hidden" data-pane="track">
+    <div class="page-title">轨迹</div>
+    <div class="muted" id="trackMeta">未获取</div>
+    <div class="track-map rv"><canvas id="trackCv"></canvas></div>
+    <div class="track-info rv" id="trackInfo"></div>
+    <div class="track-btns">
+      <button class="btn" id="trackShareBtn" type="button">分享轨迹</button>
+      <button class="btn ghost" id="trackBackBtn" type="button">返回行程</button>
+    </div>
+  </section>
+
+  <!-- ===== 空调 ===== -->
+  <section class="pane hidden" data-pane="air">
+    <div class="page-title">空调</div>
+    <div class="page-sub" id="airSub">设定温度与车内温度来自车端</div>
+    <div class="air-hero rv">
+      <div class="air-temp"><span id="airSetTemp">--</span><small>℃</small></div>
+      <div class="air-state" id="airStateText">空调已关闭</div>
+      <button class="air-power" id="airToggleBtn" type="button">开启空调</button>
+    </div>
+    <div class="ctl-group rv">
+      <div class="ctl-hd">风量</div>
+      <div class="fan-row" id="fanRow">
+        <button type="button" data-fan="1">1</button><button type="button" data-fan="2">2</button><button type="button" data-fan="3">3</button><button type="button" data-fan="4">4</button><button type="button" data-fan="5">5</button><button type="button" data-fan="6">6</button><button type="button" data-fan="7">7</button>
+      </div>
+      <div class="ctl-note">风量、循环、除霜、座椅加热没有远程指令，只做本机设置。</div>
+    </div>
+    <div class="ctl-group rv">
+      <div class="ctl-hd">循环</div>
+      <div class="seg" id="circSeg">
+        <button type="button" data-circ="内循环">内循环</button><button type="button" data-circ="外循环">外循环</button><button type="button" data-circ="自动">自动</button>
+      </div>
+    </div>
+    <div class="ctl-group rv">
+      <div class="ctl-hd">座椅加热</div>
+      <div class="seat-row">
+        <button class="seat" id="seatFL" type="button">主驾<span>关</span></button>
+        <button class="seat" id="seatFR" type="button">副驾<span>关</span></button>
+      </div>
+    </div>
+    <div class="ctl-group rv">
+      <div class="ctl-hd">除霜除雾</div>
+      <div class="seat-row">
+        <button class="seat" id="defFront" type="button">前挡除霜<span>关</span></button>
+        <button class="seat" id="defRear" type="button">后挡除雾<span>关</span></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 我的 ===== -->
+  <section class="pane hidden" data-pane="mine">
+    <div class="page-title">我的</div>
+    <div class="set-list">
+      <div class="set-row">
+        <div class="set-txt"><b id="minePhone">未登录</b><span>长安车主账号</span></div>
+        <button class="mini-btn" id="logoutBtn2" type="button">退出登录</button>
+      </div>
+    </div>
+    <div class="set-hd">车辆</div>
+    <div id="carList"><p class="muted">未绑定车辆</p></div>
+    <div class="set-hd">外观</div>
+    <div class="set-list">
+      <div class="set-row">
+        <div class="set-txt"><b>外观</b><span>浅色 / 深色 / 跟随系统</span></div>
+        <div class="seg sm" id="themeSeg"><button type="button" data-theme="auto">跟随系统</button><button type="button" data-theme="light">浅色</button><button type="button" data-theme="dark">深色</button></div>
+      </div>
+      <div class="set-row">
+        <div class="set-txt"><b>背景图片</b><span>自定义首页背景</span></div>
+        <button class="mini-btn" id="wallpaperBtn" type="button">选择图片</button>
+        <input type="file" id="wallpaperInput" accept="image/*" class="hidden">
+      </div>
+      <div class="set-row">
+        <div class="set-txt"><b>恢复默认背景</b><span>清除自定义背景</span></div>
+        <button class="mini-btn" id="wallpaperResetBtn" type="button">恢复</button>
+      </div>
+    </div>
+    <div class="set-hd">关于</div>
+    <div class="set-list">
+      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v1.0.0</span></div></div>
+      <div class="set-row"><div class="set-txt"><b>接口来源</b><span>长安官方开放平台，不经过任何第三方服务器存数据</span></div></div>
+    </div>
+    <div id="donateSection">
+    <div class="set-hd">捐赠支持</div>
+    <div class="donate rv">
+      <p class="donate-note">长安远程完全免费，捐赠纯属自愿支持开发，不解锁任何功能</p>
+      <div class="donate-amts" id="donateAmts">
+        <button type="button" data-amt="6" class="on">6 元</button>
+        <button type="button" data-amt="18">18 元</button>
+        <button type="button" data-amt="66">66 元</button>
+        <button type="button" data-amt="custom">自定义</button>
+      </div>
+      <div class="field hidden" id="donateCustom"><input id="donateAmtInput" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="输入金额（元）"></div>
+      <button class="btn" id="donateBtn" type="button">捐赠</button>
+    </div>
+    </div>
+    <div class="foot"><div>长安车控 · 免费版</div></div>
+  </section>
+</div>
+
+<!-- ================= 底部导航（5 个） ================= -->
+<nav id="tabbar" class="hidden">
+  <button type="button" data-tab="status" class="active"><svg viewBox="0 0 24 24"><path d="M3 13l1.5-4.5A2 2 0 0 1 6.4 7h11.2a2 2 0 0 1 1.9 1.5L21 13v5a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 17 18v-1.5H7V18a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 3 18v-5z"/><circle cx="7.5" cy="13.5" r="1.6"/><circle cx="16.5" cy="13.5" r="1.6"/></svg><span>首页</span></button>
+  <button type="button" data-tab="control"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>控车</span></button>
+  <button type="button" data-tab="air"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.2"/></svg><span>空调</span></button>
+  <button type="button" data-tab="trips"><svg viewBox="0 0 24 24"><path d="M4 18.5c3-6 5-2 8-7s5-1 8-6"/><circle cx="4" cy="18.5" r="1.8"/><circle cx="20" cy="5.5" r="1.8"/></svg><span>行程</span></button>
+  <button type="button" data-tab="mine"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-5 7-5s5.8 1.8 7 5"/></svg><span>我的</span></button>
+</nav>
+
+<!-- 下拉刷新指示（油量环） -->
+<div class="pull hidden" id="pullInd"><svg viewBox="0 0 40 40"><circle class="pr-bg" cx="20" cy="20" r="16"/><circle class="pr-fg" id="pullRing" cx="20" cy="20" r="16"/></svg><span id="pullTxt">下拉刷新车况</span></div>
+
+<!-- 液态玻璃折射滤镜（支持的环境用 SVG 位移，不支持的降级为纯 blur） -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><filter id="lg" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.02" numOctaves="1" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7"/></filter></defs></svg>
+
+<!-- ================= 弹层 ================= -->
+<div class="announce hidden" id="announceBar"><span id="announceText"></span><button type="button" id="announceClose">✕</button></div>
+
+<div class="modal hidden" id="confirmModal">
+  <div class="cf-card">
+    <div class="cf-t" id="confirmTitle">确定要执行吗？</div>
+    <div class="cf-d" id="confirmText">--</div>
+    <div class="cf-btns">
+      <button class="cf-btn" id="confirmCancel" type="button">取消</button>
+      <button class="cf-btn ok" id="confirmOk" type="button">执行</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="pinModal">
+  <div class="cf-card">
+    <div class="cf-t">输入控车码</div>
+    <div class="cf-d">4–8 位数字，存在本机，下发指令时自动带上</div>
+    <input class="gate-input" id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="控车码">
+    <div class="cf-btns" style="margin-top:14px">
+      <button class="cf-btn" id="pinCancel" type="button">取消</button>
+      <button class="cf-btn ok" id="pinOk" type="button">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="updateModal">
+  <div class="cf-card">
+    <div class="cf-t">有新版本</div>
+    <div class="cf-d" id="updateText">--</div>
+    <div class="cf-btns">
+      <button class="cf-btn" id="updateLater" type="button">稍后</button>
+      <button class="cf-btn ok" id="updateOk" type="button">知道了</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="donateModal">
+  <div class="cf-card">
+    <div class="cf-t">选择收款方式</div>
+    <div class="cf-d" id="donateModalAmt">捐赠 6 元</div>
+    <div class="seg" id="paySeg" style="margin-top:14px">
+      <button type="button" data-pay="wechat" class="on">微信</button>
+      <button type="button" data-pay="alipay">支付宝</button>
+    </div>
+    <div class="qr-box" id="donateQrBox"><img id="donateQrImg" class="hidden" alt="收款码"><span id="donateQrEmpty">收款码未设置</span></div>
+    <div class="cf-btns"><button class="cf-btn ok" id="donateClose" type="button">关闭</button></div>
+  </div>
+</div>
+
+<div class="busy hidden" id="busyOverlay"><svg class="ring" viewBox="0 0 40 40"><circle class="rg-bg" cx="20" cy="20" r="16"/><circle class="rg-fg" cx="20" cy="20" r="16"/></svg><span>指令下发中…</span></div>
+<div class="toast hidden" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/libs/meshopt_decoder.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="viewer3d.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
