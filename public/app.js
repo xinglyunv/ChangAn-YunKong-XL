@@ -1,16 +1,22 @@
 /* 长安车控 · 免费版 — 前端只调同源 /api/changan 与 /api/verify，不直连长安官方接口。
    不写任何密钥 / app_id。token 只存 localStorage，PIN 只存 sessionStorage。
    读接口随 body 带 refreshToken：长安返回 code==2 时代理自动刷新一次再重试，
-   成功响应多带 newToken / newRefreshToken，前端收到后立即更新 localStorage。 */
+   成功响应多带 newToken / newRefreshToken，前端收到后立即更新 localStorage。
+   验证服务：原生 App 调自建 Keygate 服务器 /config.json（公开静态配置，无密钥）；
+   H5 仍走 Vercel /api/verify 代理（行为不变）。free 模式无卡密、无心跳。 */
 (function () {
   'use strict';
   var VERSION = '1.0.2';
-  // 原生跑在 capacitor://localhost，相对路径调不到接口：XXAuth（/api/verify）
+  // 原生跑在 capacitor://localhost，相对路径调不到接口：验证（/api/verify）
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
-  var API_BASE = (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? 'https://changan-car-control-free.vercel.app' : '';
+  function isNative() { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }
+  var API_BASE = isNative() ? 'https://changan-car-control-free.vercel.app' : '';
+  // 自建验证服务器（Keygate + Caddy 静态 /config.json）；改域名时同步改这里
+  // 与 keygate/.env.example 的 DOMAIN，下次发版生效。
+  var KG_BASE = 'https://xinglyun.mooo.com';
   function apiUrl(p) { return API_BASE + p; }
-  var LS = { token: 'changan_token', refresh: 'changan_refresh', phone: 'changan_phone', theme: 'changan_theme', wallpaper: 'changan_wallpaper', device: 'changan_device_id', air: 'changan_air_on', xxcard: 'changan_xxcard' };
+  var LS = { token: 'changan_token', refresh: 'changan_refresh', phone: 'changan_phone', theme: 'changan_theme', wallpaper: 'changan_wallpaper', device: 'changan_device_id', air: 'changan_air_on' };
   var SS = { pin: 'changan_pin' };
   var ALLOWED = ['LockDoor', 'UnLockDoor', 'OpenWindow', 'CloseWindow', 'WindowSlit', 'SkyWindowLiftUp', 'OpenDormer', 'CloseDormer', 'RemoteSearchCar', 'OpenEngine', 'CloseEngine', 'FlashLight'];
 
@@ -22,7 +28,7 @@
     airOn: localStorage.getItem(LS.air) === '1',
     seatHeat: { fl: 0, fr: 0 }, fan: 0, circ: '内循环', defFront: false, defRear: false,
     locked: null, fuelMode: 'pct', engOn: false, body: null, grown: false,
-    donateQr: { wechat: '', alipay: '' }, contact: '', loginMode: ''
+    donateQr: { wechat: '', alipay: '' }
   };
 
   /* ---------- 车型 → 3D 模型 ---------- */
@@ -107,128 +113,35 @@
     if (!id) { id = 'web-' + Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem(LS.device, id); }
     return id;
   }
-  // 卡密会话：登录即激活并开始计时，心跳维持在线。
-  // 后台 login_mode=card_only、bind_machine=true，心跳间隔取 /init 的 heartbeat_interval。
-  var xxCard = { no: null, hbTimer: null, hbInterval: 30, expiresAt: null };
-  function xxPost(path, body) {
-    return fetch(apiUrl('/api/verify?path=' + path), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Anon-ID': deviceId() }, body: JSON.stringify(body) }).then(function (r) { return r.json(); });
-  }
-  function stopXxHeartbeat() { if (xxCard.hbTimer) { clearInterval(xxCard.hbTimer); xxCard.hbTimer = null; } }
-  function startXxHeartbeat() {
-    stopXxHeartbeat();
-    xxHeartbeat();
-    xxCard.hbTimer = setInterval(xxHeartbeat, xxCard.hbInterval * 1000);
-  }
-  async function xxHeartbeat() {
-    if (!xxCard.no) return;
+  /* ---------- 自建验证（Keygate，第一步：免费模式）----------
+     原生 App：GET https://xinglyun.mooo.com/config.json（Caddy 挂的静态文件，公开，无密钥）。
+     H5：仍走 Vercel /api/verify?path=init（XXAuth 代理，行为不变）。
+     Keygate 没有等价于 XXAuth /init 的匿名接口（login_mode/公告/云变量/最新版一次返回），
+     所以 /init 由自家 /config.json 承接；需要 license_key 的 /license/* 接口
+     （verify/activate/floating 心跳）是第二步卡密流程的，App 端不直调、不打进包。
+     free 模式：无卡密、无心跳——XXAuth 时 free 模式也不发心跳（xxCard.no 为空直接 return）。
+     验证失败一律静默 fail-open，不影响车控。 */
+  async function kgInit() {
     try {
-      var j = await xxPost('card/heartbeat', { card_no: xxCard.no, machine_code: deviceId() });
-      if (!j || j.code !== 0 || !j.data || j.data.valid === false) { xxCardDrop('卡密会话已失效，请重新验证'); return; }
-      if (j.data.expires_at) xxCard.expiresAt = j.data.expires_at;
-    } catch (e) { /* 网络抖动不立即掉线，等下次心跳 */ }
-  }
-  function xxCardDrop(msg) {
-    stopXxHeartbeat();
-    xxCard.no = null; xxCard.expiresAt = null;
-    try { localStorage.removeItem(LS.xxcard); } catch (e) {}
-    if (msg) toast(msg);
-    if (state.token) showGate();
-  }
-  /* ---------- 卡密验证流程：长安登录成功后，后台自动用已绑设备码查卡密状态 ----------
-     通过 → 直接进首页（心跳在后台跑）；没通过 → 跳单独的卡密验证页。
-     只有 login_mode=card_only 才走这套；free 直接放行，不查卡、不发心跳。 */
-  // 读当前登录模式：free 不需要卡密验证，card_only 才需要。
-  async function cardGateRequired() {
-    if (state.loginMode === 'free') return false;
-    if (state.loginMode === 'card_only') return true;
-    if (window.ChanganDirect) return false;
-    try {
-      var did = deviceId();
-      var r = await fetch(apiUrl('/api/verify?path=init&platform=web&version=' + VERSION + '&device_id=' + encodeURIComponent(did)), { headers: { 'X-Anon-ID': did } });
-      var j = await r.json();
-      var m = j && j.data && j.data.auth && j.data.auth.login_mode;
-      state.loginMode = m ? String(m) : '';
-      return state.loginMode === 'card_only';
-    } catch (e) { return false; }
-  }
-  async function checkCardGate() {
-    if ((await cardGateRequired()) === false) return true;
-    var saved = null;
-    try { saved = localStorage.getItem(LS.xxcard); } catch (e) {}
-    if (!saved) return false;
-    try {
-      var j = await xxPost('card/heartbeat', { card_no: saved, machine_code: deviceId() });
-      if (j && j.code === 0 && j.data && j.data.valid !== false) {
-        xxCard.no = saved; xxCard.expiresAt = j.data.expires_at;
-        startXxHeartbeat();
-        return true;
-      }
-    } catch (e) { /* 网络失败按未通过处理，进验证页重试 */ }
-    try { localStorage.removeItem(LS.xxcard); } catch (e) {}
-    xxCard.no = null; xxCard.expiresAt = null;
-    return false;
-  }
-  function renderGateContact() {
-    var el = $('gateContactText');
-    if (el) el.textContent = state.contact ? state.contact : '联系方式未设置';
-  }
-  function showGate() {
-    hide($('loginPage')); hide($('app')); hide($('tabbar')); show($('gatePage'));
-    renderGateContact();
-    var gi = $('gateInput'); if (gi) gi.value = '';
-    var ge = $('gateErr'); if (ge) hide(ge);
-  }
-  function enterApp() {
-    hide($('gatePage')); show($('app')); show($('tabbar'));
-    showPane('status'); loadLocation(false); loadTrips();
-  }
-  async function gateVerify() {
-    var input = $('gateInput');
-    var no = ((input && input.value) || '').trim().toUpperCase();
-    var err = $('gateErr');
-    if (err) hide(err);
-    if (!no) { if (err) { err.textContent = '请先输入卡密'; show(err); } return; }
-    var btn = $('gateBtn'); if (btn) btn.disabled = true;
-    try {
-      var j = await xxPost('card/login', { card_no: no, machine_code: deviceId(), bind_machine: true, max_devices: 1 });
-      if (!j || j.code !== 0) {
-        var msg = (j && j.message) || '未知错误';
-        if (err) { err.textContent = '验证失败：' + msg + '，请检查卡号后重新输入'; show(err); }
-        else toast('验证失败：' + msg);
-        return;
-      }
-      xxCard.no = no; xxCard.expiresAt = j.data && j.data.expires_at;
-      try { localStorage.setItem(LS.xxcard, no); } catch (e) {}
-      toast('卡密验证通过');
-      startXxHeartbeat();
-      enterApp();
-    } catch (e) {
-      if (err) { err.textContent = '网络请求失败，请检查网络后重试'; show(err); }
-      else toast('网络请求失败');
-    } finally { if (btn) btn.disabled = false; }
-  }
-  // 验证服务只在后台静默跑：有公告才弹横幅、有新版本才弹更新提示，其他什么都不显示。
-  async function verifyInit() {
-    try {
-      var did = deviceId();
+      var did = deviceId(), d;
       var sg; try { sg = AbortSignal.timeout(5e3); } catch (e) {}
-      var r = await fetch(apiUrl('/api/verify?path=init&platform=web&version=' + VERSION + '&device_id=' + encodeURIComponent(did)), { headers: { 'X-Anon-ID': did }, signal: sg });
-      var j = await r.json();
-      if (!j || j.code !== 0 || !j.data) return;
-      var d = j.data;
-      if (d.auth && d.auth.login_mode) {
-        state.loginMode = String(d.auth.login_mode);
-        if (state.loginMode === 'card_only' && state.token && !xxCard.no) checkCardGate().then(function (o) { if (!o) showGate(); });
+      if (isNative()) {
+        var r = await fetch(KG_BASE + '/config.json', { signal: sg });
+        d = await r.json();
+      } else {
+        var r2 = await fetch(apiUrl('/api/verify?path=init&platform=web&version=' + VERSION + '&device_id=' + encodeURIComponent(did)), { headers: { 'X-Anon-ID': did }, signal: sg });
+        var j = await r2.json();
+        if (!j || j.code !== 0 || !j.data) return;
+        d = j.data;
       }
-      if (d.security && d.security.heartbeat_interval) { xxCard.hbInterval = Number(d.security.heartbeat_interval) || 30; if (xxCard.no) startXxHeartbeat(); }
+      if (!d) return;
       if (d.variables && typeof d.variables === 'object') {
-        state.donateQr.wechat = String(d.variables.donate_qrcode_wechat || '');
-        state.donateQr.alipay = String(d.variables.donate_qrcode_alipay || '');
-        state.contact = String(d.variables.contact_info || '');
+        var v = d.variables;
+        state.donateQr.wechat = String(v.donate_qrcode_wechat || '');
+        state.donateQr.alipay = String(v.donate_qrcode_alipay || '');
         // 捐赠区开关：变量明确为 false 才隐藏；没填/其他值都显示。
         var ds = $('donateSection');
-        if (ds) ds.classList.toggle('hidden', String(d.variables.donate_enabled == null ? '' : d.variables.donate_enabled).trim().toLowerCase() === 'false');
-        renderGateContact();
+        if (ds) ds.classList.toggle('hidden', String(v.donate_enabled == null ? '' : v.donate_enabled).trim().toLowerCase() === 'false');
       }
       if (d.latest_version) {
         setText('latestVer', 'v' + d.latest_version + '（当前 v' + VERSION + '）');
@@ -242,9 +155,6 @@
         setText('announceText', a.title ? (a.title + '：' + (a.content || '')) : (a.content || ''));
         show($('announceBar'));
       }
-      try {
-        await fetch(apiUrl('/api/verify?path=version/check'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Anon-ID': did }, body: JSON.stringify({ version: VERSION, platform: 'web', device_id: did }) });
-      } catch (e) { /* 忽略 */ }
     } catch (e) { /* 验证服务不可用也不影响车控，静默 */ }
   }
   function cmpVer(a, b) {
@@ -319,7 +229,6 @@
     if (name === 'mine') renderMine();
   }
   function setLoggedIn(on) {
-    hide($('gatePage'));
     if (on) { hide($('loginPage')); show($('app')); show($('tabbar')); }
     else { show($('loginPage')); hide($('app')); hide($('tabbar')); }
   }
@@ -407,10 +316,8 @@
         renderStatus(null);
         toast('账号下未绑定车辆');
       }
-      // 长安登录成功后，后台自动查卡密：通过进首页，没通过跳卡密验证页
-      var ok = await checkCardGate();
-      if (ok) { showPane('status'); await refreshStatus(true); loadLocation(false); loadTrips(); }
-      else showGate();
+      // free 模式不拦卡密，直接进首页
+      showPane('status'); await refreshStatus(true); loadLocation(false); loadTrips();
       endSplash();
     } catch (e) { if (state.token) netWait(); else endSplash(); }
   }
@@ -1465,10 +1372,6 @@
       rd.readAsDataURL(f);
     });
     $('wallpaperResetBtn').addEventListener('click', function () { localStorage.removeItem(LS.wallpaper); applyWallpaper(); toast('已恢复默认背景'); });
-    // 卡密验证页
-    var gb = $('gateBtn'); if (gb) gb.addEventListener('click', gateVerify);
-    var gi = $('gateInput');
-    if (gi) gi.addEventListener('keydown', function (e) { if (e.key === 'Enter') gateVerify(); });
     // 捐赠
     document.querySelectorAll('#donateAmts button').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -1533,7 +1436,7 @@
     watchSystemTheme();
     applyWallpaper();
     renderAir();
-    verifyInit();
+    kgInit();
     if (state.token) { loadCars(); } else { setLoggedIn(false); endSplash(); }
     setTimeout(function () { if (!splash) return; if (state.token) { if (netDown) netWait(); } else { endSplash(); setLoggedIn(false); } }, 9e3);
   }

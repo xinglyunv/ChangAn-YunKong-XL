@@ -1,0 +1,61 @@
+# 长安远程自建验证后端 — Keygate + Postgres
+# 用法：cp .env.example .env 后执行 ./deploy.sh（或直接执行，缺失的密钥会自动生成）
+# Caddy 不在 compose 里：deploy.sh 用独立容器跑 Caddy，接同一个 keygate_default 网络，
+# 这样验证服务与入口解耦，换入口不影响数据库。
+
+services:
+  keygate:
+    image: ghcr.io/tabloy/keygate:latest
+    ports:
+      - "${KEYGATE_PORT:-9000}:9000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "9000"
+      ENVIRONMENT: production
+      BASE_URL: "https://${DOMAIN:?Set DOMAIN in .env}"
+      # compose 内网的 Postgres（不是 .env.example 里的 localhost）
+      DATABASE_URL: "postgres://${POSTGRES_USER:-keygate}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-keygate}?sslmode=disable"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
+      LICENSE_SIGNING_KEY: "${LICENSE_SIGNING_KEY:?Set LICENSE_SIGNING_KEY in .env}"
+      ADMIN_EMAILS: "${ADMIN_EMAILS:-}"
+      STRIPE_SECRET_KEY: "${STRIPE_SECRET_KEY:-}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USERNAME: "${SMTP_USERNAME:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      SMTP_FROM: "${SMTP_FROM:-}"
+      REDIS_URL: "${REDIS_URL:-}"
+      # Caddy 与 Keygate 在同一 Docker 内网，Caddy 的 IP 属私有网段，
+      # TRUSTED_PROXIES 留空即信任私有网络，X-Forwarded-For 正常工作。
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-keygate}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      POSTGRES_DB: "${POSTGRES_DB:-keygate}"
+    volumes:
+      # postgres:18+ 要求挂载 /var/lib/postgresql（数据在版本化子目录里），
+      # 挂 .../data 会导致全新卷 initdb 失败。
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-keygate} || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  pgdata:
