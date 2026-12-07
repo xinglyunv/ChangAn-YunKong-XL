@@ -1,7 +1,7 @@
 /* 长安远程 · App 直连模块（public/changan-direct.js）
    只在 Capacitor 原生环境生效：把 api/changan.js 的服务端逻辑搬到前端，
    直连长安官方接口，不再经过 Vercel 代理。H5 不部署本文件（不在 deploy.py
-   清单里），H5 继续走 /api/changan 代理；XXAuth（api/verify.js）仍走代理。
+   清单里），H5 继续走 /api/changan 代理。
    注意：client_id 与开放网关 Basic 凭证随 App 包下发、可被解包提取，
    用户已明确接受该风险。
    RSA-OAEP 加密优先用 WebCrypto，subtle 不可用时用内置纯 JS 实现兜底。 */

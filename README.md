@@ -1,6 +1,6 @@
 # 免费版长安车控（功能版）
 
-同样功能、完全免费、谁都能自己装。手机直连长安官方云（登录/车况/控车/位置/行程），不经过任何第三方服务器存数据；云验证（公告/版本/广告开关）走 XXAuth。
+同样功能、完全免费、谁都能自己装。手机直连长安官方云（登录/车况/控车/位置/行程），不经过任何第三方服务器存数据；云验证（公告/版本/广告开关）走自建飞鸟快验 + 管理后台。
 
 ## 架构
 
@@ -39,7 +39,7 @@
 # 1. 装 Vercel CLI（只需一次）
 npm i -g vercel
 # 2. 配环境变量
-cp .env.example .env   # 填入 XXAUTH_APP_ID（XXAuth 后台软件「长安控车」的 app_id）
+cp .env.example .env   # 本地开发用，无须填任何密钥
 # 3. 本地开发（前端 + serverless 一起跑）
 vercel dev
 # 打开 http://localhost:3000
@@ -51,7 +51,7 @@ vercel dev
 
 1. 注册/登录 Vercel：https://vercel.com/signup（可用 GitHub 账号直接登录，不用绑卡）。
 2. 在本项目目录执行：`vercel`（按提示登录并关联项目），或在 Vercel 网页点 New Project → 导入本仓库。
-3. 在 Vercel 项目设置 → Environment Variables 里加：`XXAUTH_APP_ID` = XXAuth 后台软件「长安控车」的 app_id。
+3. Vercel 环境变量：本项目部署不需要任何环境变量（验证走飞鸟/管理后台绝对地址）。
 4. 部署：`vercel --prod`（或网页点 Deploy）。
 5. 得到地址：`https://<项目名>.vercel.app`。
 
@@ -59,7 +59,7 @@ vercel dev
 
 ## 实测记录
 
-- 2026-12-07 本地代理实测通过：XXAuth /init 返回 login_mode=free；长安发短信接口通（无效号返回业务成功，格式被接受）；登录接口通（错误验证码返回「验证码错误，请重试」40304）；车况/车辆列表接口通（假 token 返回 code 2 token 已过期）。
+- 2026-12-07 本地代理实测通过：飞鸟 /Api 与管理后台 /admin/api 通；长安发短信接口通（无效号返回业务成功，格式被接受）；登录接口通（错误验证码返回「验证码错误，请重试」40304）；车况/车辆列表接口通（假 token 返回 code 2 token 已过期）。
 - 控车 RSA 加密执行、开放网关空调开关尚未用真实车辆验证，需车主用自己的长安账号+车辆+PIN 实测。
 
 ## 风险与边界

@@ -4,7 +4,7 @@
 
 - H5 已用 Capacitor 9 包成 iOS App：App 名「长安控车」，包名 `com.changan.carcontrol`。
 - 13 个车模 GLB（共 25MB）全部在 `public/models/`，打包进 App 本地；App 内优先读本地模型，本地加载失败才回落 pixeldrain 直链。
-- 云验证（XXAuth）和长安接口都走线上 Vercel 代理（`/api/verify`、`/api/changan`），地址不变，接口已带跨域头，App 内直接调。
+- 云验证走飞鸟/管理后台绝对地址（https://wws.yxmama.com、https://wwa.yxmama.com），长安接口走线上 Vercel 代理（`/api/changan`）；原生直连模块见 public/changan-direct.js。
 - 卡密流程、捐赠、轨迹、轨迹分享、燃油车（无充电）全部保留，和 H5 同一份代码。
 
 ## 推到哪个仓库（等确认再推，不要擅自推）

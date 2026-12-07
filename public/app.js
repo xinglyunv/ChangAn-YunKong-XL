@@ -8,7 +8,7 @@
   var L=localStorage,M=Math;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '1.0.4';
+  var VERSION = '1.0.5';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -112,12 +112,12 @@
     return id;
   }
   /* ---------- 飞鸟快验 + 管理后台（自建验证）----------
-     生产地址暂用服务器 IP :81（Caddy 反代：/Api → 飞鸟 18888，/admin/api → 管理后台 3000）。
-     xinglyun.mooo.com 的 DNS/HTTPS 就绪后改回 https://xinglyun.mooo.com（H5 下 http 会被浏览器按混合内容拦截，
-     原生 App 靠 Info.plist 的 ATS 例外放行；验证不通也不影响车控，fail-open）。
+     飞鸟走 https://wws.yxmama.com（/Api → 飞鸟 18888），管理后台走 https://wwa.yxmama.com
+     （/admin/api → 管理后台 3000），均为 HTTPS，无 ATS 例外；验证不通也不影响车控，fail-open。
      Api 名 = MD5(方法名+服务端盐)小写；盐只存服务端，客户端只带这张表。Token 走 Token 请求头，无 Token 调用不带头。
      成功时服务端 Status 原样回显请求随机数；106/109=Token 失效；210=未登录。 */
-  var FN_BASE = 'http://203.160.55.207:81';
+  var FN_BASE = 'https://wws.yxmama.com';
+  var ADMIN_BASE = 'https://wwa.yxmama.com';
   // 飞鸟后台应用 AppId（10001「长安控车」，免费模式）
   var FN_APPID = '10001';
   var NETERR = '网络请求失败';
@@ -278,7 +278,7 @@
   }
   async function fnAdmin(p) {
     try {
-      var r = await fetch(FN_BASE + '/admin/api/' + p, { signal: AbortSignal.timeout(5e3) });
+      var r = await fetch(ADMIN_BASE + '/admin/api/' + p, { signal: AbortSignal.timeout(5e3) });
       return await r.json();
     } catch (e) { return null; }
   }
