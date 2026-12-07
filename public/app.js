@@ -4,7 +4,7 @@
    成功响应多带 newToken / newRefreshToken，前端收到后立即更新 localStorage。 */
 (function () {
   'use strict';
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.2';
   // 原生跑在 capacitor://localhost，相对路径调不到接口：XXAuth（/api/verify）
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -21,7 +21,7 @@
     cars: [], carId: '', statusData: null, locData: null,
     airOn: localStorage.getItem(LS.air) === '1',
     seatHeat: { fl: 0, fr: 0 }, fan: 0, circ: '内循环', defFront: false, defRear: false,
-    locked: null, fuelMode: 'pct', engOn: false, body: null, grown: false, announce: false,
+    locked: null, fuelMode: 'pct', engOn: false, body: null, grown: false,
     donateQr: { wechat: '', alipay: '' }, contact: '', loginMode: ''
   };
 
@@ -141,6 +141,7 @@
   async function cardGateRequired() {
     if (state.loginMode === 'free') return false;
     if (state.loginMode === 'card_only') return true;
+    if (window.ChanganDirect) return false;
     try {
       var did = deviceId();
       var r = await fetch(apiUrl('/api/verify?path=init&platform=web&version=' + VERSION + '&device_id=' + encodeURIComponent(did)), { headers: { 'X-Anon-ID': did } });
@@ -148,7 +149,7 @@
       var m = j && j.data && j.data.auth && j.data.auth.login_mode;
       state.loginMode = m ? String(m) : '';
       return state.loginMode === 'card_only';
-    } catch (e) { return true; }
+    } catch (e) { return false; }
   }
   async function checkCardGate() {
     if ((await cardGateRequired()) === false) return true;
@@ -210,11 +211,15 @@
   async function verifyInit() {
     try {
       var did = deviceId();
-      var r = await fetch(apiUrl('/api/verify?path=init&platform=web&version=' + VERSION + '&device_id=' + encodeURIComponent(did)), { headers: { 'X-Anon-ID': did } });
+      var sg; try { sg = AbortSignal.timeout(5e3); } catch (e) {}
+      var r = await fetch(apiUrl('/api/verify?path=init&platform=web&version=' + VERSION + '&device_id=' + encodeURIComponent(did)), { headers: { 'X-Anon-ID': did }, signal: sg });
       var j = await r.json();
       if (!j || j.code !== 0 || !j.data) return;
       var d = j.data;
-      if (d.auth && d.auth.login_mode) state.loginMode = String(d.auth.login_mode);
+      if (d.auth && d.auth.login_mode) {
+        state.loginMode = String(d.auth.login_mode);
+        if (state.loginMode === 'card_only' && state.token && !xxCard.no) checkCardGate().then(function (o) { if (!o) showGate(); });
+      }
       if (d.security && d.security.heartbeat_interval) { xxCard.hbInterval = Number(d.security.heartbeat_interval) || 30; if (xxCard.no) startXxHeartbeat(); }
       if (d.variables && typeof d.variables === 'object') {
         state.donateQr.wechat = String(d.variables.donate_qrcode_wechat || '');
@@ -236,7 +241,6 @@
         var a = d.announcements[0];
         setText('announceText', a.title ? (a.title + '：' + (a.content || '')) : (a.content || ''));
         show($('announceBar'));
-        state.announce = true; var md = $('msgDot'); if (md) md.classList.remove('hidden');
       }
       try {
         await fetch(apiUrl('/api/verify?path=version/check'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Anon-ID': did }, body: JSON.stringify({ version: VERSION, platform: 'web', device_id: did }) });
@@ -386,7 +390,11 @@
   async function loadCars() {
     try {
       var res = await callChangan('cars', {});
-      if (!res.ok) { toast(res.message || '车辆列表读取失败'); splashFail(); return; }
+      if (!res.ok) {
+        if (res.net) return netWait();
+        if (!state.token) return endSplash();
+        toast(res.message || '车辆列表读取失败'); splashFail(); return;
+      }
       state.cars = Array.isArray(res.cars) ? res.cars : [];
       setLoggedIn(true);
       if (!state.carId || !currentCar()) state.carId = state.cars[0] ? state.cars[0].carId : '';
@@ -404,7 +412,18 @@
       if (ok) { showPane('status'); await refreshStatus(true); loadLocation(false); loadTrips(); }
       else showGate();
       endSplash();
-    } catch (e) { toast(e.message || '车辆列表读取失败'); splashFail(); }
+    } catch (e) { if (state.token) netWait(); else endSplash(); }
+  }
+  /* ---------- 启动网络不可用：保留登录态、显示重试文案、后台 5 秒重试，不回登录页 ---------- */
+  var netDown = false, netTimer = null;
+  function netWait() {
+    if (!state.token) return;
+    netDown = true;
+    var b = $('busyOverlay'), t = '网络不可用，正在重试';
+    if (b) { var s = b.querySelector('span'); if (s) s.textContent = t; }
+    toast(t);
+    if (netTimer || !splash) return;
+    netTimer = setTimeout(function () { netTimer = null; if (splash && state.token) loadCars(); }, 5e3);
   }
   function renderMine() {
     setText('minePhone', state.phone ? state.phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2') : '未登录');
@@ -1386,10 +1405,6 @@
       var m = $('carMenu');
       if (m && !m.classList.contains('hidden') && !e.target.closest('#carMenu') && !e.target.closest('#carNameBtn')) hide(m);
     });
-    $('msgBtn').addEventListener('click', function () {
-      if (state.announce) show($('announceBar'));
-      else toast('暂无新消息');
-    });
     // 首页大卡片：解锁 / 锁车点按执行；车窗留缝 / 天窗点按执行；空调页面跳空调页
     $('unlockBtn').addEventListener('click', function () { runControl('UnLockDoor', '解锁', $('unlockBtn')); });
     $('lockBtn').addEventListener('click', function () { runControl('LockDoor', '锁车', $('lockBtn')); });
@@ -1520,7 +1535,7 @@
     renderAir();
     verifyInit();
     if (state.token) { loadCars(); } else { setLoggedIn(false); endSplash(); }
-    setTimeout(function () { if (splash) { endSplash(); setLoggedIn(false); toast('加载超时'); } }, 9e3);
+    setTimeout(function () { if (!splash) return; if (state.token) { if (netDown) netWait(); } else { endSplash(); setLoggedIn(false); } }, 9e3);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

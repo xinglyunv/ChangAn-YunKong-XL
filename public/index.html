@@ -42,14 +42,11 @@
 
   <!-- ===== 车况 / 首页（九号布局） ===== -->
   <section class="pane" data-pane="status">
-    <!-- 顶栏：车名下拉 + 消息（红点） -->
+    <!-- 顶栏：车名下拉 + 刷新 -->
     <div class="nb-top rv" id="nbTop">
-      <div class="nb-left"><button class="nb-msg" id="refreshBtn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4.5h-4.5"/></svg></button>      <button class="nb-car" id="carNameBtn" type="button"><span id="carName">未绑定车辆</span><span class="nb-tri">▾</span></button>
+      <div class="nb-left">      <button class="nb-car" id="carNameBtn" type="button"><span id="carName">未绑定车辆</span><span class="nb-tri">▾</span></button>
       </div>
-      <button class="nb-msg" id="msgBtn" type="button" aria-label="消息">
-        <svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg>
-        <i class="nb-dot hidden" id="msgDot"></i>
-      </button>
+      <button class="nb-msg" id="refreshBtn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4.5h-4.5"/></svg></button>
     </div>
     <!-- 换车下拉 -->
     <div class="nb-menu hidden" id="carMenu"></div>
@@ -258,7 +255,7 @@
     </div>
     <div class="set-hd">关于</div>
     <div class="set-list">
-      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v1.0.0</span></div></div>
+      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v1.0.2</span></div></div>
       <div class="set-row"><div class="set-txt"><b>接口来源</b><span>长安官方开放平台（经代理转发）</span></div></div>
     </div>
     <div id="donateSection">

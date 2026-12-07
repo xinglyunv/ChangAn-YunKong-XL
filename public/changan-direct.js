@@ -47,6 +47,7 @@
       var o = { url: url, method: opts.method || 'GET', headers: opts.headers || {}, responseType: 'text' };
       if (opts.body !== undefined) o.data = opts.body;
       return H.request(o).then(function (r) {
+        if (!r.status) throw new Error('网络请求失败');
         var t = (typeof r.data === 'string') ? r.data : JSON.stringify(r.data == null ? '' : r.data);
         return { status: r.status, text: t };
       });
@@ -376,7 +377,7 @@
     } catch (e) {
       var m = e.message || '请求失败';
       if (looksExpired(m)) return fail('登录已过期，请重新登录', { relogin: true });
-      return fail(m);
+      return fail(m, { net: true });
     }
   }
 

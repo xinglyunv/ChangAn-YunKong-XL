@@ -341,9 +341,8 @@ button { font-family: inherit; }
 .nb-top.scrolled .nb-car { font-size: 17px; }
 .nb-car { display: flex; align-items: center; gap: 5px; background: none; border: 0; color: var(--txt); font-size: 20px; font-weight: 700; letter-spacing: -.01em; cursor: pointer; padding: 4px 0; transition: font-size .25s ease; }
 .nb-tri { font-size: 11px; color: var(--txt-3); }
-.nb-msg { position: relative; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--card-b); background: var(--card); color: var(--txt-2); display: grid; place-items: center; cursor: pointer; }
+.nb-msg { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--card-b); background: var(--card); color: var(--txt-2); display: grid; place-items: center; cursor: pointer; }
 .nb-msg svg { width: 19px; height: 19px; }
-.nb-dot { position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border-radius: 50%; background: #ff4d4f; border: 2px solid var(--bg); }
 .nb-menu { position: fixed; top: calc(var(--sat) + 62px); left: max(18px, calc(50% - 242px)); z-index: 45; min-width: 210px; background: var(--panel); border: 1px solid var(--card-b); border-radius: 16px; padding: 6px; box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
 .nb-menu button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; background: none; border: 0; color: var(--txt); font-size: 14px; padding: 11px 12px; border-radius: 11px; cursor: pointer; text-align: left; }
 .nb-menu button:active { background: rgba(255, 255, 255, .08); }
