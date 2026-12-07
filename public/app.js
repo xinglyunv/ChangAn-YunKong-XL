@@ -8,7 +8,7 @@
   var L=localStorage,M=Math;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '1.0.5';
+  var VERSION = '1.0.6';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -30,23 +30,18 @@
   };
 
   /* ---------- 车型 → 3D 模型 ---------- */
-  // 按车架号里的 seriesCode 匹配官方车模包里的真车 GLB；没匹配到用默认轿车 C236（三代逸动）
+  // 只认车辆接口返回的 seriesCode 精确值（不分大小写）；seriesName/series 不参与匹配，
+  // 更不做前缀猜——接口没给或给不出精确值时一律默认 C236（三代逸动），绝不猜成别的车型。
   var CAR_MODEL_KEYS = ['c211', 'c236', 'c281', 'c281_p', 'c589', 'c589_p', 'cd569', 's202', 's203', 's203_p', 's311', 's311_p', 's311mca'];
   function detectModelKey(seriesCode) {
     if (!seriesCode) return null;
-    var raw = String(seriesCode).toLowerCase().trim();
-    var cands = [raw.replace(/[-_]/g, '_'), raw.split('-')[0], raw.replace(/[^a-z0-9]/g, '')];
-    for (var i = 0; i < cands.length; i++) if (CAR_MODEL_KEYS.indexOf(cands[i]) !== -1) return cands[i];
-    var best = null;
-    CAR_MODEL_KEYS.forEach(function (k) {
-      cands.forEach(function (c) { if (c.indexOf(k) === 0 && (!best || k.length > best.length)) best = k; });
-    });
-    return best;
+    var raw = String(seriesCode).toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+    return CAR_MODEL_KEYS.indexOf(raw) !== -1 ? raw : null;
   }
   function applyCarModel() {
     if (!window.Changan3D || !window.Changan3D.setModel) return;
     var car = currentCar();
-    var key = detectModelKey(car && (car.seriesCode || car.seriesName || car.series)) || 'c236';
+    var key = detectModelKey(car && car.seriesCode) || 'c236';
     window.Changan3D.setModel(key);
   }
 
@@ -295,6 +290,8 @@
     state.contact = v.contact_info || '';
     var ds = $('donateSection');
     if (ds) ds.classList.toggle('hidden', (v.donate_enabled + '').trim().toLowerCase() === 'false');
+    var dl = await fnAdmin('donate-list'), b = $('donateList');
+    if (b && dl && dl.list && dl.list.length) b.innerHTML = dl.list.map(function (r) { return '<div class="set-row"><div class="set-txt"><b>' + esc(r.name) + '</b><span>' + esc(r.amount) + '元 ' + esc(r.time) + '</span></div></div>'; }).join('');
     renderGateContact();
   }
   // 验证服务只在后台静默跑：有公告才弹横幅、有新版本才弹更新提示，其他什么都不显示。
@@ -325,13 +322,11 @@
         }
       }
       var ver = await fnAdmin('version');
-      if (ver && ver.latest_version) {
+      if (ver && ver.latest_version && cmpVer(ver.latest_version, VERSION) > 0) {
         setText('latestVer', 'v' + VERSION + ' → v' + ver.latest_version);
-        if (cmpVer(ver.latest_version, VERSION) > 0) {
-          setText('updateText', '新版本 v' + ver.latest_version + '，当前 v' + VERSION);
-          show($('updateModal'));
-        }
-      }
+        setText('updateText', '新版本 v' + ver.latest_version + '，当前 v' + VERSION);
+        show($('updateModal'));
+      } else setText('latestVer', 'v' + VERSION);
     } catch (e) { /* 验证服务不可用也不影响车控，静默 */ }
   }
   function cmpVer(a, b) {
@@ -724,7 +719,9 @@
       var lowV = pick(flat, ['lowbeam', 'low', 'headlight', 'light', 'lamp']);
       var highV = pick(flat, ['highbeam', 'high']);
       var hazV = pick(flat, ['hazard', 'doubleflash', 'emergency', 'hazardlight']);
-      var spdV = pick(flat, ['speed', 'vehiclespeed', 'carspeed']);
+      // 车速只认精确字段 speed（getField 精确匹配）：别用子串 pick——子串会把 gpsSpeed
+      // 这类陈旧速度当成当前车速，服务端字段顺序一变，轮胎就时转时不转。
+      var spdV = getField(flat, ['speed']);
       var spd = parseFloat(spdV);
       window.Changan3D.setCarState({
         engineOn: engV !== undefined && isOn(engV),
@@ -794,14 +791,18 @@
     setCtl('cs-FlashLight', '待执行');
   }
   function setCtl(id, v) { setText(id, v); }
+  // 车况读不到时把行驶状态清零：没有新鲜数据就不认行驶，旧速度不能让轮胎一直空转。
+  function resetDriving() {
+    if (window.Changan3D && window.Changan3D.setCarState) window.Changan3D.setCarState({ driving: false, speedKmh: 0 });
+  }
   async function refreshStatus(showToast) {
     if (!state.token || !state.carId) return;
     try {
       var res = await callChangan('status', { carId: state.carId });
-      if (!res.ok) { if (showToast) toast(res.message || '车况读取失败'); return; }
+      if (!res.ok) { resetDriving(); if (showToast) toast(res.message || '车况读取失败'); return; }
       state.statusData = res.data || null;
       renderStatus(state.statusData);
-    } catch (e) { if (showToast) toast(e.message || '车况读取失败'); }
+    } catch (e) { resetDriving(); if (showToast) toast(e.message || '车况读取失败'); }
   }
 
   /* ---------- 控车执行（二次确认 + PIN） ---------- */
@@ -900,7 +901,8 @@
       var hasCoord = !isNaN(lng) && !isNaN(lat) && lng !== 0 && lat !== 0 && M.abs(lng) <= 180 && M.abs(lat) <= 90;
       setText('locLng', hasCoord ? String(M.round(lng * 100000) / 100000) : '--');
       setText('locLat', hasCoord ? String(M.round(lat * 100000) / 100000) : '--');
-      var spd = numVal(pick(flat, ['speed', 'vehiclespeed', 'gpsspeed']));
+      // 定位速度只认精确字段：定位接口的真实字段是 gpsSpeed，speed 只是兜底；别用子串 pick。
+      var spd = numVal(getField(flat, ['gpsspeed', 'speed']));
       setText('locSpeed', isNaN(spd) ? '--' : (spd + ' km/h'));
       var tm = pick(flat, ['updatetime', 'gpstime', 'gpstimestamp', 'locationtime', 'time', 'timestamp']);
       setText('locTime', tm !== undefined && tm !== '' ? fmt(tm) : '--');

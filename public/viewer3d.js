@@ -125,6 +125,7 @@
   var beamLow = null, beamHigh = null; // 近光 / 远光光锥
   var currentModelKey = null;
   var loadingModel = false;
+  var pendingModelKey = null; // 加载中收到的换型请求：排队，当前加载完成后再换，绝不悄悄丢弃
 
   var loader = new THREE.GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
@@ -146,7 +147,8 @@
   ];
 
   function loadModel(key, url) {
-    if (loadingModel) return;
+    // 正在加载时不丢请求：记下最新要换的车型，等这次加载结束再换
+    if (loadingModel) { pendingModelKey = key; return; }
     loadingModel = true;
     hideFallback();
     loader.load(url, function (gltf) {
@@ -216,6 +218,7 @@
       applyLights();
       applyBodyState();
       resize();
+      drainPending();
     }, undefined, function (err) {
       loadingModel = false;
       // App 内本地模型加载失败时回落 pixeldrain 直链（只重试一次）
@@ -223,8 +226,16 @@
         loadModel(key, MODEL_URLS[key]);
         return;
       }
+      // 加载失败只显示失败提示，不悄悄换成别的车型
       showFallback();
+      drainPending();
     });
+  }
+  function drainPending() {
+    if (pendingModelKey && pendingModelKey !== currentModelKey) {
+      var pk = pendingModelKey; pendingModelKey = null;
+      loadModel(pk, modelUrlFor(pk));
+    } else pendingModelKey = null;
   }
   function worldPos(o) {
     var v = new THREE.Vector3();
@@ -489,6 +500,6 @@
   requestAnimationFrame(loop);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) resize(); });
 
-  // 默认先加载通用轿车 C211；绑定车辆后 app.js 按 seriesCode 调 setModel 换型
+  // 默认先加载 C236（三代逸动）；绑定车辆后 app.js 按 seriesCode 精确匹配调 setModel，匹配不到仍是 C236
   loadModel(DEFAULT_MODEL, modelUrlFor(DEFAULT_MODEL));
 })();

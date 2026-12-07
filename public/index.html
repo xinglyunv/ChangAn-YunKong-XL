@@ -32,7 +32,7 @@
   <div class="sub">一台设备绑定一个卡密，验证后即可使用。</div>
   <div class="field"><input id="gateInput" type="text" placeholder="卡密，如 XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
   <div class="cf-d hidden" id="gateErr" style="color:#ff8f8f"></div>
-  <button class="btn" id="gateBtn" type="button">验证并进入</button>
+  <button class="btn" id="gateBtn">验证并进入</button>
   <div class="foot" id="gateContact">联系方式：<span id="gateContactText">联系方式未设置</span></div>
 </div>
 
@@ -44,7 +44,7 @@
   <section class="pane" data-pane="status">
     <!-- 顶栏：车名下拉 + 刷新 -->
     <div class="nb-top rv" id="nbTop">
-      <div class="nb-left">      <button class="nb-car" id="carNameBtn" type="button"><span id="carName">未绑定车辆</span><span class="nb-tri">▾</span></button>
+      <div class="nb-left">      <button class="nb-car" id="carNameBtn"><span id="carName">未绑定车辆</span><span class="nb-tri">▾</span></button>
       </div>
       <button class="nb-msg" id="refreshBtn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4.5h-4.5"/></svg></button>
     </div>
@@ -53,7 +53,7 @@
     <!-- 大数字：剩余油量 + 信号/蓝牙 + 油量条 + 续航 -->
     <div class="nb-hero rv" id="fuelHero">
       <div class="nb-numrow">
-        <button class="nb-num" id="fuelNumBtn" type="button"><span id="sFuel">--</span><small id="sFuelUnit">%</small><span class="nb-arrow">›</span></button>
+        <button class="nb-num" id="fuelNumBtn"><span id="sFuel">--</span><small id="sFuelUnit">%</small><span class="nb-arrow">›</span></button>
         <div class="nb-sig">
           <svg class="nb-bars" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="14" width="3" height="7" rx="1"/><rect x="8.5" y="10" width="3" height="11" rx="1"/><rect x="14" y="6" width="3" height="15" rx="1"/><rect x="19.5" y="3" width="3" height="18" rx="1" opacity=".45"/></svg>
           <span class="nb-bt"><svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11-5.5 3.5v-14l5.5 3.5-11 11"/></svg></span>
@@ -69,14 +69,14 @@
       <canvas id="vehicle3d"></canvas>
       <div class="stage-fallback hidden" id="stageFallback">3D 车模加载失败，请检查网络后刷新</div>
       <div class="overlay" id="overlay"></div>
-      <button class="topview-btn" id="topViewBtn" type="button">俯视 · 胎压</button>
+      <button class="topview-btn" id="topViewBtn">俯视 · 胎压</button>
       <div class="hint" id="stageHint">拖动旋转 · 点击俯视看胎压</div>
     </div>
 
     <!-- 大卡片：上排解锁/滑动启动车辆/锁车 + 分割线 + 下排车窗留缝/天窗/空调页面 -->
     <div class="nb-card rv" id="nbCard">
       <div class="nb-row">
-        <button class="nb-act" id="unlockBtn" type="button">
+        <button class="nb-act" id="unlockBtn">
           <span class="nb-ico"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.3"/></svg></span>
           <span class="nb-lb">解锁</span>
         </button>
@@ -87,22 +87,22 @@
           </div>
           <div class="nb-slide-label" id="slideLabel">滑动启动车辆</div>
         </div>
-        <button class="nb-act" id="lockBtn" type="button">
+        <button class="nb-act" id="lockBtn">
           <span class="nb-ico"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
           <span class="nb-lb">锁车</span>
         </button>
       </div>
       <div class="nb-div"></div>
       <div class="nb-row">
-        <button class="nb-act" id="slitBtn" type="button">
+        <button class="nb-act" id="slitBtn">
           <span class="nb-ico"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M5 10h14"/><path d="M9 7h6"/></svg></span>
           <span class="nb-lb">车窗留缝</span>
         </button>
-        <button class="nb-act" id="sunroofBtn" type="button">
+        <button class="nb-act" id="sunroofBtn">
           <span class="nb-ico"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="3"/><rect x="8" y="10" width="8" height="4" rx="1"/></svg></span>
           <span class="nb-lb">天窗</span>
         </button>
-        <button class="nb-act" id="airPageBtn" type="button">
+        <button class="nb-act" id="airPageBtn">
           <span class="nb-ico"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 7.5l14 9M19 7.5l-14 9"/></svg></span>
           <span class="nb-lb">空调页面</span>
         </button>
@@ -137,7 +137,6 @@
         <div class="nb-trip-total">总里程 <b id="nbTripTotal">--</b> km</div>
       </div>
     </div>
-    <div class="set-row hidden rv" id="qqRow"><div class="set-txt"><b id="qqLab">QQ交流群</b><span id="qqNum"></span></div></div>
   </section>
 
   <!-- ===== 控车：正方形同心圆液态玻璃卡片 ===== -->
@@ -158,8 +157,8 @@
       <div class="loc-cell"><span>车速</span><b id="locSpeed">--</b></div>
       <div class="loc-cell"><span>更新时间</span><b id="locTime">--</b></div>
     </div>
-    <button class="btn" id="locMapBtn" type="button">在地图 App 打开</button>
-    <button class="btn ghost" id="locRefreshBtn" type="button">刷新位置</button>
+    <button class="btn" id="locMapBtn">在地图 App 打开</button>
+    <button class="btn ghost" id="locRefreshBtn">刷新位置</button>
     <div class="loc-note" id="locNote">位置接口暂不可用时显示未获取。</div>
   </section>
 
@@ -167,9 +166,9 @@
   <section class="pane hidden" data-pane="trips">
     <div class="page-title">行程</div>
     <div class="trip-bar">
-      <button class="trip-nav" id="tripPrev" type="button">‹</button>
+      <button class="trip-nav" id="tripPrev">‹</button>
       <input class="trip-date" id="tripDate" type="date">
-      <button class="trip-nav" id="tripNext" type="button">›</button>
+      <button class="trip-nav" id="tripNext">›</button>
     </div>
     <div class="sec"><h2>当日行程</h2></div>
     <div id="tripList"><p class="muted">未获取</p></div>
@@ -184,8 +183,8 @@
     <div class="track-map rv"><canvas id="trackCv"></canvas></div>
     <div class="track-info rv" id="trackInfo"></div>
     <div class="track-btns">
-      <button class="btn" id="trackShareBtn" type="button">分享轨迹</button>
-      <button class="btn ghost" id="trackBackBtn" type="button">返回行程</button>
+      <button class="btn" id="trackShareBtn">分享轨迹</button>
+      <button class="btn ghost" id="trackBackBtn">返回行程</button>
     </div>
   </section>
 
@@ -196,33 +195,33 @@
     <div class="air-hero rv">
       <div class="air-temp"><span id="airSetTemp">--</span><small>℃</small></div>
       <div class="air-state" id="airStateText">空调已关闭</div>
-      <button class="air-power" id="airToggleBtn" type="button">开启空调</button>
+      <button class="air-power" id="airToggleBtn">开启空调</button>
     </div>
     <div class="ctl-group rv">
       <div class="ctl-hd">风量</div>
       <div class="fan-row" id="fanRow">
-        <button type="button" data-fan="1">1</button><button type="button" data-fan="2">2</button><button type="button" data-fan="3">3</button><button type="button" data-fan="4">4</button><button type="button" data-fan="5">5</button><button type="button" data-fan="6">6</button><button type="button" data-fan="7">7</button>
+        <button data-fan="1">1</button><button data-fan="2">2</button><button data-fan="3">3</button><button data-fan="4">4</button><button data-fan="5">5</button><button data-fan="6">6</button><button data-fan="7">7</button>
       </div>
       <div class="ctl-note">风量、循环、除霜、座椅加热没有远程指令，只做本机设置。</div>
     </div>
     <div class="ctl-group rv">
       <div class="ctl-hd">循环</div>
       <div class="seg" id="circSeg">
-        <button type="button" data-circ="内循环">内循环</button><button type="button" data-circ="外循环">外循环</button><button type="button" data-circ="自动">自动</button>
+        <button data-circ="内循环">内循环</button><button data-circ="外循环">外循环</button><button data-circ="自动">自动</button>
       </div>
     </div>
     <div class="ctl-group rv">
       <div class="ctl-hd">座椅加热</div>
       <div class="seat-row">
-        <button class="seat" id="seatFL" type="button">主驾<span>关</span></button>
-        <button class="seat" id="seatFR" type="button">副驾<span>关</span></button>
+        <button class="seat" id="seatFL">主驾<span>关</span></button>
+        <button class="seat" id="seatFR">副驾<span>关</span></button>
       </div>
     </div>
     <div class="ctl-group rv">
       <div class="ctl-hd">除霜除雾</div>
       <div class="seat-row">
-        <button class="seat" id="defFront" type="button">前挡除霜<span>关</span></button>
-        <button class="seat" id="defRear" type="button">后挡除雾<span>关</span></button>
+        <button class="seat" id="defFront">前挡除霜<span>关</span></button>
+        <button class="seat" id="defRear">后挡除雾<span>关</span></button>
       </div>
     </div>
   </section>
@@ -233,7 +232,7 @@
     <div class="set-list">
       <div class="set-row">
         <div class="set-txt"><b id="minePhone">未登录</b><span>长安车主账号</span></div>
-        <button class="mini-btn" id="logoutBtn2" type="button">退出登录</button>
+        <button class="mini-btn" id="logoutBtn2">退出登录</button>
       </div>
     </div>
     <div class="set-hd">车辆</div>
@@ -242,37 +241,40 @@
     <div class="set-list">
       <div class="set-row">
         <div class="set-txt"><b>外观</b><span>浅色 / 深色 / 跟随系统</span></div>
-        <div class="seg sm" id="themeSeg"><button type="button" data-theme="auto">跟随系统</button><button type="button" data-theme="light">浅色</button><button type="button" data-theme="dark">深色</button></div>
+        <div class="seg sm" id="themeSeg"><button data-theme="auto">跟随系统</button><button data-theme="light">浅色</button><button data-theme="dark">深色</button></div>
       </div>
       <div class="set-row">
         <div class="set-txt"><b>背景图片</b><span>自定义首页背景</span></div>
-        <button class="mini-btn" id="wallpaperBtn" type="button">选择图片</button>
+        <button class="mini-btn" id="wallpaperBtn">选择图片</button>
         <input type="file" id="wallpaperInput" accept="image/*" class="hidden">
       </div>
       <div class="set-row">
         <div class="set-txt"><b>恢复默认背景</b><span>清除自定义背景</span></div>
-        <button class="mini-btn" id="wallpaperResetBtn" type="button">恢复</button>
+        <button class="mini-btn" id="wallpaperResetBtn">恢复</button>
       </div>
     </div>
     <div class="set-hd">关于</div>
     <div class="set-list">
-      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v1.0.2</span></div></div>
+      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v1.0.6</span></div></div>
       <div class="set-row" id="thanksRow"><div class="set-txt"><b>鸣谢开发者</b><span>查看</span></div></div>
       <div class="set-row" id="msgsRow"><div class="set-txt"><b>消息中心</b><span>站内信</span></div></div>
+      <div class="set-row hidden" id="qqRow"><div class="set-txt"><b id="qqLab">QQ交流群</b><span id="qqNum"></span></div></div>
     </div>
     <div id="donateSection">
     <div class="set-hd">捐赠支持</div>
     <div class="donate rv">
       <p class="donate-note">长安远程完全免费，捐赠纯属自愿支持开发，不解锁任何功能</p>
       <div class="donate-amts" id="donateAmts">
-        <button type="button" data-amt="6" class="on">6 元</button>
-        <button type="button" data-amt="18">18 元</button>
-        <button type="button" data-amt="66">66 元</button>
-        <button type="button" data-amt="custom">自定义</button>
+        <button data-amt="6" class="on">6 元</button>
+        <button data-amt="18">18 元</button>
+        <button data-amt="66">66 元</button>
+        <button data-amt="custom">自定义</button>
       </div>
       <div class="field hidden" id="donateCustom"><input id="donateAmtInput" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="输入金额（元）"></div>
-      <button class="btn" id="donateBtn" type="button">捐赠</button>
+      <button class="btn" id="donateBtn">捐赠</button>
     </div>
+    <div class="set-hd">捐赠时间榜</div>
+    <div id="donateList"><p class="muted">暂无捐赠记录</p></div>
     </div>
     <div class="foot">长安车控 · 免费版</div>
   </section>
@@ -281,17 +283,17 @@
   <section class="pane hidden" data-pane="msgs">
     <div class="page-title">消息中心</div>
     <div id="msgList"><p class="muted">暂无消息</p></div>
-    <button class="btn ghost" id="msgBackBtn" type="button">返回我的</button>
+    <button class="btn ghost" id="msgBackBtn">返回我的</button>
   </section>
 </div>
 
 <!-- ================= 底部导航（5 个） ================= -->
 <nav id="tabbar" class="hidden">
-  <button type="button" data-tab="status" class="active"><svg viewBox="0 0 24 24"><path d="M3 13l1.5-4.5A2 2 0 0 1 6.4 7h11.2a2 2 0 0 1 1.9 1.5L21 13v5a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 17 18v-1.5H7V18a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 3 18v-5z"/><circle cx="7.5" cy="13.5" r="1.6"/><circle cx="16.5" cy="13.5" r="1.6"/></svg><span>首页</span></button>
-  <button type="button" data-tab="control"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>控车</span></button>
-  <button type="button" data-tab="air"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.2"/></svg><span>空调</span></button>
-  <button type="button" data-tab="trips"><svg viewBox="0 0 24 24"><path d="M4 18.5c3-6 5-2 8-7s5-1 8-6"/><circle cx="4" cy="18.5" r="1.8"/><circle cx="20" cy="5.5" r="1.8"/></svg><span>行程</span></button>
-  <button type="button" data-tab="mine"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-5 7-5s5.8 1.8 7 5"/></svg><span>我的</span></button>
+  <button data-tab="status" class="active"><svg viewBox="0 0 24 24"><path d="M3 13l1.5-4.5A2 2 0 0 1 6.4 7h11.2a2 2 0 0 1 1.9 1.5L21 13v5a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 17 18v-1.5H7V18a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 3 18v-5z"/><circle cx="7.5" cy="13.5" r="1.6"/><circle cx="16.5" cy="13.5" r="1.6"/></svg><span>首页</span></button>
+  <button data-tab="control"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>控车</span></button>
+  <button data-tab="air"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.2"/></svg><span>空调</span></button>
+  <button data-tab="trips"><svg viewBox="0 0 24 24"><path d="M4 18.5c3-6 5-2 8-7s5-1 8-6"/><circle cx="4" cy="18.5" r="1.8"/><circle cx="20" cy="5.5" r="1.8"/></svg><span>行程</span></button>
+  <button data-tab="mine"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-5 7-5s5.8 1.8 7 5"/></svg><span>我的</span></button>
 </nav>
 
 <!-- 下拉刷新指示（油量环） -->
@@ -305,8 +307,8 @@
     <div class="cf-t" id="confirmTitle">确定要执行吗？</div>
     <div class="cf-d" id="confirmText">--</div>
     <div class="cf-btns">
-      <button class="cf-btn" id="confirmCancel" type="button">取消</button>
-      <button class="cf-btn ok" id="confirmOk" type="button">执行</button>
+      <button class="cf-btn" id="confirmCancel">取消</button>
+      <button class="cf-btn ok" id="confirmOk">执行</button>
     </div>
   </div>
 </div>
@@ -317,8 +319,8 @@
     <div class="cf-d">4–8 位数字</div>
     <input class="gate-input" id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="控车码">
     <div class="cf-btns" style="margin-top:14px">
-      <button class="cf-btn" id="pinCancel" type="button">取消</button>
-      <button class="cf-btn ok" id="pinOk" type="button">确定</button>
+      <button class="cf-btn" id="pinCancel">取消</button>
+      <button class="cf-btn ok" id="pinOk">确定</button>
     </div>
   </div>
 </div>
@@ -328,8 +330,8 @@
     <div class="cf-t">有新版本</div>
     <div class="cf-d" id="updateText">--</div>
     <div class="cf-btns">
-      <button class="cf-btn" id="updateLater" type="button">稍后</button>
-      <button class="cf-btn ok" id="updateOk" type="button">知道了</button>
+      <button class="cf-btn" id="updateLater">稍后</button>
+      <button class="cf-btn ok" id="updateOk">知道了</button>
     </div>
   </div>
 </div>
@@ -339,8 +341,8 @@
     <div class="cf-t" id="thanksTitle">鸣谢开发者</div>
     <div class="cf-d" id="thanksText">暂无内容</div>
     <div class="cf-btns">
-      <button class="cf-btn ok" id="thanksClose" type="button">关闭</button>
-      <button class="cf-btn ok hidden" id="thanksGo" type="button">前往</button>
+      <button class="cf-btn ok" id="thanksClose">关闭</button>
+      <button class="cf-btn ok hidden" id="thanksGo">前往</button>
     </div>
   </div>
 </div>
@@ -350,11 +352,11 @@
     <div class="cf-t">选择收款方式</div>
     <div class="cf-d" id="donateModalAmt">捐赠 6 元</div>
     <div class="seg" id="paySeg" style="margin-top:14px">
-      <button type="button" data-pay="wechat" class="on">微信</button>
-      <button type="button" data-pay="alipay">支付宝</button>
+      <button data-pay="wechat" class="on">微信</button>
+      <button data-pay="alipay">支付宝</button>
     </div>
     <div class="qr-box" id="donateQrBox"><img id="donateQrImg" class="hidden" alt="收款码"><span id="donateQrEmpty">收款码未设置</span></div>
-    <div class="cf-btns"><button class="cf-btn ok" id="donateClose" type="button">关闭</button></div>
+    <div class="cf-btns"><button class="cf-btn ok" id="donateClose">关闭</button></div>
   </div>
 </div>
 
