@@ -44,6 +44,7 @@ async function getJson(url, extraHeaders = {}) {
 
 function ok(res, data) { res.status(200).json({ ok: true, ...data }); }
 function fail(res, message, extra = {}) { res.status(200).json({ ok: false, message, ...extra }); }
+function tok(j) { return { newToken: j._newToken, newRefreshToken: j._newRefreshToken }; }
 
 // ---- code==2（token 过期）时自动刷新一次再重试（复刻原版 b.j 的逻辑）----
 // fn(token) 返回长安原始 JSON；若 code==2 且给了 refreshToken，就刷新后重试一次，
@@ -198,7 +199,7 @@ module.exports = async (req, res) => {
           body.token, body.refreshToken
         );
         if (j.code !== 0) return fail(res, j.msg || '车辆列表读取失败', { raw: j });
-        return ok(res, { cars: j.data || [], newToken: j._newToken, newRefreshToken: j._newRefreshToken });
+        return ok(res, { cars: j.data || [], ...tok(j) });
       }
       case 'status': {
         const j = await withRefresh(
@@ -209,7 +210,7 @@ module.exports = async (req, res) => {
           body.token, body.refreshToken
         );
         if (j.code !== 0) return fail(res, j.msg || '车况读取失败', { raw: j });
-        return ok(res, { data: j.data || null, newToken: j._newToken, newRefreshToken: j._newRefreshToken });
+        return ok(res, { data: j.data || null, ...tok(j) });
       }
       case 'location': {
         const j = await withRefresh(
@@ -220,7 +221,7 @@ module.exports = async (req, res) => {
           body.token, body.refreshToken
         );
         if (j.code !== 0) return fail(res, j.msg || '定位失败', { raw: j });
-        return ok(res, { data: j.data || null, newToken: j._newToken, newRefreshToken: j._newRefreshToken });
+        return ok(res, { data: j.data || null, ...tok(j) });
       }
       case 'trips': {
         const { startDate, endDate } = body;
@@ -232,7 +233,7 @@ module.exports = async (req, res) => {
         );
         if (j.code !== 0) return fail(res, j.msg || '行程读取失败', { raw: j });
         const d = j.data;
-        return ok(res, { trips: Array.isArray(d) ? d : (d && d.list) || [], newToken: j._newToken, newRefreshToken: j._newRefreshToken });
+        return ok(res, { trips: Array.isArray(d) ? d : (d && d.list) || [], ...tok(j) });
       }
       case 'track': {
         const { startDate, endDate } = body;
@@ -244,7 +245,7 @@ module.exports = async (req, res) => {
           body.token, body.refreshToken
         );
         if (j.code !== 0) return fail(res, j.msg || '轨迹读取失败', { raw: j });
-        return ok(res, { data: j.data || null, newToken: j._newToken, newRefreshToken: j._newRefreshToken });
+        return ok(res, { data: j.data || null, ...tok(j) });
       }
       case 'history': {
         const page = body.page || 0, pageSize = body.pageSize || 20;
@@ -261,7 +262,7 @@ module.exports = async (req, res) => {
         );
         if (j.code !== 0) return fail(res, j.msg || '操作记录读取失败', { raw: j });
         const d = j.data;
-        return ok(res, { list: Array.isArray(d) ? d : (d && d.list) || [], newToken: j._newToken, newRefreshToken: j._newRefreshToken });
+        return ok(res, { list: Array.isArray(d) ? d : (d && d.list) || [], ...tok(j) });
       }
       case 'control': {
         // 控车 v3：cmd ∈ LockDoor/UnLockDoor/OpenWindow/CloseWindow/WindowSlit/

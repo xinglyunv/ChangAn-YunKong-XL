@@ -14,7 +14,7 @@
 <!-- ================= 登录页 ================= -->
 <div id="loginPage" class="page login hidden">
   <div class="logo">长安车控</div>
-  <div class="sub">登录长安车主账号，即可在本机远程控制车辆。<br>登录态只保存在这台手机上。</div>
+  <div class="sub">登录长安车主账号，即可在本机远程控制车辆。</div>
   <form id="loginForm">
     <div class="field"><input id="phoneInput" type="tel" inputmode="numeric" maxlength="11" placeholder="手机号" autocomplete="tel"></div>
     <div class="field">
@@ -23,7 +23,7 @@
     </div>
     <button class="btn" id="loginBtn" type="submit">登录并绑定车辆</button>
   </form>
-  <div class="foot">接口经代理转发至长安官方</div>
+  <div class="foot">接口经代理转发至长安官方<br>登录态只保存在这台手机上</div>
 </div>
 
 <!-- ================= 卡密页 ================= -->
@@ -137,6 +137,7 @@
         <div class="nb-trip-total">总里程 <b id="nbTripTotal">--</b> km</div>
       </div>
     </div>
+    <div class="set-row hidden rv" id="qqRow"><div class="set-txt"><b id="qqLab">QQ交流群</b><span id="qqNum"></span></div></div>
   </section>
 
   <!-- ===== 控车：正方形同心圆液态玻璃卡片 ===== -->
@@ -256,7 +257,8 @@
     <div class="set-hd">关于</div>
     <div class="set-list">
       <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v1.0.2</span></div></div>
-      <div class="set-row"><div class="set-txt"><b>接口来源</b><span>长安官方开放平台（经代理转发）</span></div></div>
+      <div class="set-row" id="thanksRow"><div class="set-txt"><b>鸣谢开发者</b><span>查看</span></div></div>
+      <div class="set-row" id="msgsRow"><div class="set-txt"><b>消息中心</b><span>站内信</span></div></div>
     </div>
     <div id="donateSection">
     <div class="set-hd">捐赠支持</div>
@@ -272,7 +274,14 @@
       <button class="btn" id="donateBtn" type="button">捐赠</button>
     </div>
     </div>
-    <div class="foot"><div>长安车控 · 免费版</div></div>
+    <div class="foot">长安车控 · 免费版</div>
+  </section>
+
+  <!-- ===== 消息中心 ===== -->
+  <section class="pane hidden" data-pane="msgs">
+    <div class="page-title">消息中心</div>
+    <div id="msgList"><p class="muted">暂无消息</p></div>
+    <button class="btn ghost" id="msgBackBtn" type="button">返回我的</button>
   </section>
 </div>
 
@@ -291,8 +300,6 @@
 <!-- 液态玻璃折射滤镜（支持的环境用 SVG 位移，不支持的降级为纯 blur） -->
 
 <!-- ================= 弹层 ================= -->
-<div class="announce hidden" id="announceBar"><span id="announceText"></span><button type="button" id="announceClose">✕</button></div>
-
 <div class="modal hidden" id="confirmModal">
   <div class="cf-card">
     <div class="cf-t" id="confirmTitle">确定要执行吗？</div>
@@ -307,7 +314,7 @@
 <div class="modal hidden" id="pinModal">
   <div class="cf-card">
     <div class="cf-t">输入控车码</div>
-    <div class="cf-d">4–8 位数字，存在本机，下发指令时自动带上</div>
+    <div class="cf-d">4–8 位数字</div>
     <input class="gate-input" id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="控车码">
     <div class="cf-btns" style="margin-top:14px">
       <button class="cf-btn" id="pinCancel" type="button">取消</button>
@@ -323,6 +330,17 @@
     <div class="cf-btns">
       <button class="cf-btn" id="updateLater" type="button">稍后</button>
       <button class="cf-btn ok" id="updateOk" type="button">知道了</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="thanksModal">
+  <div class="cf-card">
+    <div class="cf-t" id="thanksTitle">鸣谢开发者</div>
+    <div class="cf-d" id="thanksText">暂无内容</div>
+    <div class="cf-btns">
+      <button class="cf-btn ok" id="thanksClose" type="button">关闭</button>
+      <button class="cf-btn ok hidden" id="thanksGo" type="button">前往</button>
     </div>
   </div>
 </div>

@@ -26,20 +26,21 @@
   if (typeof MeshoptDecoder === 'undefined') { showFallback(); return; }
 
   /* ---------- 车型 → 模型 URL（长安官方车模包，真车 GLB） ---------- */
+  var PD = 'https://pixeldrain.com/api/file/';
   var MODEL_URLS = {
-    c211:    'https://pixeldrain.com/api/file/UZFEM8YG',  // 逸动PLUS · 轿车
-    c236:    'https://pixeldrain.com/api/file/VHaMFwUS',  // 三代逸动（默认）
-    c281:    'https://pixeldrain.com/api/file/aXq35Er8',  // 轿车
-    c281_p:  'https://pixeldrain.com/api/file/dnBa3n8k',  // 轿车 · 插混
-    c589:    'https://pixeldrain.com/api/file/AaWTiW4f',  // 轿车
-    c589_p:  'https://pixeldrain.com/api/file/jmXZXuoA',  // 轿车 · 插混
-    cd569:   'https://pixeldrain.com/api/file/qymSC93d',  // SUV
-    s202:    'https://pixeldrain.com/api/file/c3zgwnFT',  // SUV
-    s203:    'https://pixeldrain.com/api/file/zyRwWKcv',  // SUV
-    s203_p:  'https://pixeldrain.com/api/file/XB2wY2BP',  // SUV · 插混
-    s311:    'https://pixeldrain.com/api/file/D33SvF4C',  // SUV
-    s311_p:  'https://pixeldrain.com/api/file/q4i212Qf',  // SUV · 插混
-    s311mca: 'https://pixeldrain.com/api/file/LJw9ZyjK'   // SUV
+    c211: PD + 'UZFEM8YG',
+    c236: PD + 'VHaMFwUS',
+    c281: PD + 'aXq35Er8',
+    c281_p: PD + 'dnBa3n8k',
+    c589: PD + 'AaWTiW4f',
+    c589_p: PD + 'jmXZXuoA',
+    cd569: PD + 'qymSC93d',
+    s202: PD + 'c3zgwnFT',
+    s203: PD + 'zyRwWKcv',
+    s203_p: PD + 'XB2wY2BP',
+    s311: PD + 'D33SvF4C',
+    s311_p: PD + 'q4i212Qf',
+    s311mca: PD + 'LJw9ZyjK'
   };
   var DEFAULT_MODEL = 'c236';
   /* App 内本地模型文件名（public/models/，打包进 App）；H5 不用本地路径 */
@@ -69,15 +70,15 @@
 
   var scene = new THREE.Scene();
   // 窄视角长焦（原版做法）：FOV 10，距离 28，产品图式取景
-  var camera = new THREE.PerspectiveCamera(10, 1, 0.3, 200);
+  var camera = new THREE.PerspectiveCamera(10, 1, .3, 200);
 
   // 程序化环境贴图：竖向渐变 + 柔光带，给金属漆做反射
   (function makeEnv() {
     var c = document.createElement('canvas'); c.width = 512; c.height = 256;
     var g = c.getContext('2d');
     var grad = g.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#3a4a6b'); grad.addColorStop(0.42, '#8b98ad');
-    grad.addColorStop(0.55, '#2a2f3a'); grad.addColorStop(1, '#0a0c10');
+    grad.addColorStop(0, '#3a4a6b'); grad.addColorStop(.42, '#8b98ad');
+    grad.addColorStop(.55, '#2a2f3a'); grad.addColorStop(1, '#0a0c10');
     g.fillStyle = grad; g.fillRect(0, 0, 512, 256);
     g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(60, 60, 130, 26); g.fillRect(330, 60, 120, 26);
     g.fillStyle = 'rgba(120,160,255,.5)'; g.fillRect(200, 40, 110, 18);
@@ -88,11 +89,11 @@
     tex.dispose(); pmrem.dispose();
   })();
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.4));
-  var hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 0.4); scene.add(hemi);
-  var key = new THREE.DirectionalLight(0xffffff, 0.6);
+  scene.add(new THREE.AmbientLight(0xffffff, .4));
+  var hemi = new THREE.HemisphereLight(0xffffff, 0x444444, .4); scene.add(hemi);
+  var key = new THREE.DirectionalLight(0xffffff, .6);
   key.position.set(0, 10, 0); scene.add(key);
-  var key2 = new THREE.DirectionalLight(0xffffff, 0.3);
+  var key2 = new THREE.DirectionalLight(0xffffff, .3);
   key2.position.set(5, 5, 5); scene.add(key2);
   var pt = new THREE.PointLight(0xffffff, 1.2);
   pt.position.set(0, 8, 0); scene.add(pt);
@@ -102,14 +103,14 @@
     var c = document.createElement('canvas'); c.width = c.height = 256;
     var g = c.getContext('2d');
     var rg = g.createRadialGradient(128, 128, 10, 128, 128, 128);
-    rg.addColorStop(0, 'rgba(0,0,0,.55)'); rg.addColorStop(0.6, 'rgba(0,0,0,.28)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    rg.addColorStop(0, 'rgba(0,0,0,.55)'); rg.addColorStop(.6, 'rgba(0,0,0,.28)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = rg; g.fillRect(0, 0, 256, 256);
     var tex = new THREE.CanvasTexture(c);
     var m = new THREE.Mesh(
       new THREE.PlaneGeometry(7.5, 4.6),
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
     );
-    m.rotation.x = -Math.PI / 2; m.position.y = 0.005; scene.add(m);
+    m.rotation.x = -Math.PI / 2; m.position.y = .005; scene.add(m);
   })();
 
   /* ---------- 模型加载 ---------- */
@@ -165,7 +166,7 @@
         var name = child.name || '';
         // 车窗玻璃半透明
         if (name === 'WindowGlass_Ext' || name.indexOf('WindowGlass') === 0) {
-          if (child.material) { child.material.transparent = true; child.material.opacity = 0.6; }
+          if (child.material) { child.material.transparent = true; child.material.opacity = .6; }
         }
         // 灯光部件：加色混合，默认隐藏
         if (LIGHT_NAMES.indexOf(name) !== -1) {
@@ -177,9 +178,9 @@
         var isPaint = (name.indexOf('CarPaint') !== -1 || name.indexOf('Body') !== -1) && !/wheel/i.test(name);
         if (isPaint) {
           var pm = new THREE.MeshPhysicalMaterial({
-            color: 0xd7dade, metalness: 0.1, roughness: 0.4,
-            clearcoat: 1, clearcoatRoughness: 0.2,
-            envMapIntensity: 0.5
+            color: 0xd7dade, metalness: .1, roughness: .4,
+            clearcoat: 1, clearcoatRoughness: .2,
+            envMapIntensity: .5
           });
           child.material = pm;
           paintMats.push(pm);
@@ -200,10 +201,10 @@
       });
       // 后轮共用一个枢轴，左右按车宽分开估算
       wheelPos = [
-        wp.fl || { x: 0.8, y: 0.32, z: 1.43 },
-        wp.fr || { x: -0.8, y: 0.32, z: 1.43 },
-        wp.b ? { x: 0.8, y: wp.b.y, z: wp.b.z } : { x: 0.8, y: 0.32, z: -1.26 },
-        wp.b ? { x: -0.8, y: wp.b.y, z: wp.b.z } : { x: -0.8, y: 0.32, z: -1.26 }
+        wp.fl || { x: .8, y: .32, z: 1.43 },
+        wp.fr || { x: -.8, y: .32, z: 1.43 },
+        wp.b ? { x: .8, y: wp.b.y, z: wp.b.z } : { x: .8, y: .32, z: -1.26 },
+        wp.b ? { x: -.8, y: wp.b.y, z: wp.b.z } : { x: -.8, y: .32, z: -1.26 }
       ];
       // 动画
       mixer = new THREE.AnimationMixer(model);
@@ -219,11 +220,9 @@
       loadingModel = false;
       // App 内本地模型加载失败时回落 pixeldrain 直链（只重试一次）
       if (url && url.indexOf('models/') === 0 && MODEL_URLS[key]) {
-        console.warn('本地模型加载失败，回落远程', key);
         loadModel(key, MODEL_URLS[key]);
         return;
       }
-      console.error('模型加载失败', key, err);
       showFallback();
     });
   }
@@ -242,12 +241,12 @@
     });
     var cone = new THREE.Mesh(geo, mat);
     cone.rotation.x = Math.PI / 2; // 朝 +Z（车头）
-    cone.position.set(0, 0.55, 2.4 + len / 2);
+    cone.position.set(0, .55, 2.4 + len / 2);
     scene.add(cone);
     return cone;
   }
-  beamLow = makeBeam(2.2, 0.55);
-  beamHigh = makeBeam(4.2, 0.9);
+  beamLow = makeBeam(2.2, .55);
+  beamHigh = makeBeam(4.2, .9);
 
   function setModel(key) {
     var k = (key || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -258,10 +257,10 @@
 
   /* ---------- 相机轨道（自写，带阻尼） ---------- */
   // 车头朝 +Z，相机在前右 3/4（原版取景）：方位 0.765，俯仰 1.489，距离 28
-  var target = new THREE.Vector3(0, 0.55, 0);
-  var orbit = { az: 0.765, pol: 1.489, dist: 28, tAz: 0.765, tPol: 1.489, tDist: 28 };
-  var HOME = { az: 0.765, pol: 1.489, dist: 28 };
-  var TOP = { az: Math.PI, pol: 0.10, dist: 34 };
+  var target = new THREE.Vector3(0, .55, 0);
+  var orbit = { az: .765, pol: 1.489, dist: 28, tAz: .765, tPol: 1.489, tDist: 28 };
+  var HOME = { az: .765, pol: 1.489, dist: 28 };
+  var TOP = { az: Math.PI, pol: .10, dist: 34 };
   var topView = false;
   var idleTimer = 0;
   function baseDist() {
@@ -299,8 +298,8 @@
       lastPinch = d;
     } else if (dragging) {
       moved += Math.abs(dx) + Math.abs(dy);
-      orbit.tAz -= dx * 0.005;
-      orbit.tPol = clamp(orbit.tPol - dy * 0.004, 0.10, 1.52);
+      orbit.tAz -= dx * .005;
+      orbit.tPol = clamp(orbit.tPol - dy * .004, .10, 1.52);
       if (topView && moved > 12) exitTopView();
     }
     idleTimer = 0;
@@ -320,10 +319,11 @@
 
   /* ---------- 俯视胎压：数值放车身外侧、车旁边（从车中心向外推，不盖车身） ---------- */
   var tpEls = [];
+  var TP_L = ['左前', '右前', '左后', '右后'];
   function buildOverlay() {
     overlay.innerHTML = '';
     tpEls = [];
-    var labels = ['左前', '右前', '左后', '右后'];
+    var labels = TP_L;
     for (var i = 0; i < 4; i++) {
       var el = document.createElement('div');
       el.className = 'tp';
@@ -336,12 +336,12 @@
     if (!topView || !model) return;
     var w = stage.clientWidth, h = stage.clientHeight;
     // 车中心在屏幕上的位置（俯视时车头朝上，+Z 为车头）
-    var c = new THREE.Vector3(0, 0.55, 0).project(camera);
-    var cx = (c.x * 0.5 + 0.5) * w, cy = (-c.y * 0.5 + 0.5) * h;
+    var c = new THREE.Vector3(0, .55, 0).project(camera);
+    var cx = (c.x * .5 + .5) * w, cy = (-c.y * .5 + .5) * h;
     for (var i = 0; i < 4; i++) {
       var p = wheelPos[i]; if (!p) continue;
       var v = new THREE.Vector3(p.x, p.y, p.z).project(camera);
-      var sx = (v.x * 0.5 + 0.5) * w, sy = (-v.y * 0.5 + 0.5) * h;
+      var sx = (v.x * .5 + .5) * w, sy = (-v.y * .5 + .5) * h;
       // 从车中心指向轮子的方向再向外推 64px，数值落在车身外侧
       var dx = sx - cx, dy = sy - cy;
       var len = Math.hypot(dx, dy) || 1;
@@ -356,7 +356,7 @@
       var t = tirePressures[i];
       var ok = t != null && t > 0;
       var box = el.querySelector('.box');
-      box.innerHTML = ['左前', '右前', '左后', '右后'][i] + ' ' + (ok ? t : '未获取') + '<small>kPa</small>';
+      box.innerHTML = TP_L[i] + ' ' + (ok ? t : '未获取') + '<small>kPa</small>';
       box.classList.toggle('bad', ok && (t < 200 || t > 300));
       box.classList.toggle('ok', ok && t >= 200 && t <= 300);
     }
@@ -395,8 +395,8 @@
       setLight('Light_L_LOn_Door_FL', false); setLight('Light_R_LOn_Door_FR', false);
       setLight('Light_L_LOn_LuggageDoor', false); setLight('Light_R_LOn_LuggageDoor', false);
     }
-    if (beamLow) beamLow.material.opacity = carState.lowBeam ? 0.16 : 0;
-    if (beamHigh) beamHigh.material.opacity = carState.highBeam ? 0.20 : 0;
+    if (beamLow) beamLow.material.opacity = carState.lowBeam ? .16 : 0;
+    if (beamHigh) beamHigh.material.opacity = carState.highBeam ? .20 : 0;
   }
   function playAnim(name, reverse) {
     if (!mixer || !animations[name]) return;
@@ -462,13 +462,13 @@
   var last = performance.now();
   function loop(now) {
     requestAnimationFrame(loop);
-    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    var dt = Math.min(.05, (now - last) / 1000); last = now;
     if (mixer) mixer.update(dt);
-    orbit.az += (orbit.tAz - orbit.az) * 0.12;
-    orbit.pol += (orbit.tPol - orbit.pol) * 0.12;
-    orbit.dist += (orbit.tDist - orbit.dist) * 0.12;
+    orbit.az += (orbit.tAz - orbit.az) * .12;
+    orbit.pol += (orbit.tPol - orbit.pol) * .12;
+    orbit.dist += (orbit.tDist - orbit.dist) * .12;
     idleTimer += dt;
-    if (!dragging && !topView && idleTimer > 4) orbit.tAz += dt * 0.05;
+    if (!dragging && !topView && idleTimer > 4) orbit.tAz += dt * .05;
     applyCam();
     // 双闪
     if (carState.hazard) {
@@ -480,7 +480,7 @@
     }
     // 行驶轮毂转（轮胎半径约 0.32m）
     if (carState.driving && carState.speedKmh > 0) {
-      var w = (carState.speedKmh / 3.6) / 0.32;
+      var w = (carState.speedKmh / 3.6) / .32;
       wheelRolls.forEach(function (p) { p.rotation.x -= w * dt; });
     }
     updateOverlay();
