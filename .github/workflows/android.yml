@@ -32,8 +32,9 @@ jobs:
 
       - name: 接受 SDK 许可并装 API 37
         run: |
-          SDKMGR=$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 2 -name sdkmanager -type f | head -1)
+          SDKMGR=$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name sdkmanager -type f | head -1)
           echo "sdkmanager: $SDKMGR"
+          test -n "$SDKMGR" || { ls -R "$ANDROID_HOME/cmdline-tools"; exit 1; }
           yes | "$SDKMGR" --licenses
           "$SDKMGR" "platform-tools" "platforms;android-37"
 
