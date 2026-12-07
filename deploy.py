@@ -92,6 +92,12 @@ def _min_js(text):
             # them. + - * / are deliberately left alone: a/b/c, a+b and
             # ++/-- and regex literals must not be re-tokenized.
             line, spans = _protect_quoted(line)
+            # 尾随 // 注释：引号已保护，剩下的 // 一律是注释（本项目三处 JS
+            # 里没有含 // 的正则字面量，也没有模板字符串里的 //；新加代码须
+            # 保持这一点，否则这行会把正则/模板截断）。
+            line = re.sub(r"//.*$", "", line).rstrip()
+            if not line:
+                continue
             line = re.sub(r"\s+", " ", line)
             line = re.sub(r"\s*([=,;:\(\)\{\}])\s*", r"\1", line)
             line = re.sub(r"\s*(&&|\|\||<|>|\&|\||!|%)\s*", r"\1", line)

@@ -1,5 +1,6 @@
 /* 长安车控 · 免费版 — 前端只调同源 /api/changan（长安）与飞鸟快验 /Api + 管理后台 /admin/api。
-   不写任何密钥 / app_id / 盐。token 只存 localStorage，PIN 只存 sessionStorage。
+   不写任何密钥 / 盐；飞鸟 AppId（10001）与 Api 名 MD5 表按设计放在客户端（Api 名本就是公开的调用标识）。
+   token 只存 localStorage，PIN 只存 sessionStorage。
    读接口随 body 带 refreshToken：长安返回 code==2 时代理自动刷新一次再重试，
    成功响应多带 newToken / newRefreshToken，前端收到后立即更新 localStorage。 */
 (function () {
@@ -7,7 +8,7 @@
   var L=localStorage,M=Math;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '1.0.3';
+  var VERSION = '1.0.4';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -111,15 +112,16 @@
     return id;
   }
   /* ---------- 飞鸟快验 + 管理后台（自建验证）----------
-     生产地址统一 https://xinglyun.mooo.com：飞鸟走 /Api?AppId=...，管理后台走 /admin/api/...。
-     Api 名 = MD5(方法名+服务端盐)小写；盐只存服务端，真实盐下来后只换 FN_API 这张表。
-     下表用测试盐 fn-test-salt 算出，仅供本地 mock 测试。Token 走 Token 请求头，无 Token 调用不带头。
+     生产地址暂用服务器 IP :81（Caddy 反代：/Api → 飞鸟 18888，/admin/api → 管理后台 3000）。
+     xinglyun.mooo.com 的 DNS/HTTPS 就绪后改回 https://xinglyun.mooo.com（H5 下 http 会被浏览器按混合内容拦截，
+     原生 App 靠 Info.plist 的 ATS 例外放行；验证不通也不影响车控，fail-open）。
+     Api 名 = MD5(方法名+服务端盐)小写；盐只存服务端，客户端只带这张表。Token 走 Token 请求头，无 Token 调用不带头。
      成功时服务端 Status 原样回显请求随机数；106/109=Token 失效；210=未登录。 */
-  var FN_BASE = 'https://xinglyun.mooo.com';
-  // 上线填：飞鸟后台应用 AppId
-  var FN_APPID = '';
+  var FN_BASE = 'http://203.160.55.207:81';
+  // 飞鸟后台应用 AppId（10001「长安控车」，免费模式）
+  var FN_APPID = '10001';
   var NETERR = '网络请求失败';
-  var FN_API = { GetToken: '2f31dc01280e8b53e65458495e5f4a6b', UserLogin: '94e53e8f8b1bcd7a6becdc3bb05e6c9c', HeartBeat: 'f8b4a142999bde6ec59f857627f12af1', GetAppPublicData: '4464dd146767a7328eaa9e8fc30fa103', GetPublicData: 'e6e64b62304afbf03bf906a495b1a2a9', GetAppUserInfo: '706934edc723c8f492319a264ad3b7bd', LogOut: '0c6ff26582dc9b2a008c84b08a63dbf9' };
+  var FN_API = { GetToken: 'db1d2c62e5d810dd865ee1aba3db4d02', UserLogin: 'fcb2399de384a60d8c3eb3ae031b48a4', HeartBeat: '43f306edd7d1585add8a9fedf509922c', UseKa: 'b8a937969b1cc1cc4c5a3bcedd63ed2f', GetAppPublicData: 'f36bba1e2dddb45012b1f1d854d1b097', GetPublicData: '5666836384e49079842c9237d9992143', GetAppGongGao: '7e9fc667c4a7661c3f3cb75f70f0b4be', GetAppVersion: 'a20bd3442c1aebee5ca8b9c41a75ccfd', GetAppUpDataJson: '754bcdd5fadb3ce477292f8da4b1927c', NewUserInfo: '18c737074e5e7c2b01b513eadbb8c53f', GetUserIP: '20183024f74f260030a3281df43f1df8', GetAppUserInfo: '27ab747646ffcd4f63cc60d74ad52284', LogOut: 'ce4a034edb627ec8c4b6f3e61dfe550f' };
   // 紧凑 MD5：只用于把设备码算成绑定 Key（32 位 hex，≤191 字符）；盐不进客户端，Api 名不现场算。
   function md5(s) {
     var H = [1732584193, -271733879, -1732584194, 271733878], K = [], D = '07121722071217220712172207121722050914200509142005091420050914200411162304111623041116230411162306101521061015210610152106101521', i;
