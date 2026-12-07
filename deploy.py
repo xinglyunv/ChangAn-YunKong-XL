@@ -11,6 +11,11 @@ then calls the connector CLI. The JSON must stay under 131072 bytes
 (MAX_ARG_STRLEN); the car image is kept small (720px webp) for this reason.
 If the payload grows past the limit, shrink the image further or split the
 deploy.
+App-only files are deliberately NOT in the list below and never count toward
+the limit: public/vendor/ (local Three.js, ~700KB) and
+public/changan-direct.js (native direct-to-Changan module) ship to the IPA
+via `cap sync` only; H5 loads Three.js from vendor/ with a CDN onerror
+fallback, and changan-direct.js 404s harmlessly in H5.
 """
 import base64
 import json
@@ -134,6 +139,18 @@ def minify_text(path, text):
     return re.sub(r"\n\s*\n", "\n", text)
 
 
+def _min_viewer3d(text):
+    """H5-only strip for the deployed copy: MODEL_FILES is only read inside
+    modelUrlFor() behind isNativeApp() && (short-circuit), so H5 never
+    evaluates it; the Capacitor App reads the untouched source via cap sync,
+    so local models keep working. Saves ~251 bytes of payload."""
+    m = minify_text("public/viewer3d.js", text)
+    m2 = re.sub(r"var MODEL_FILES=\{[^}]*\};?", "", m)
+    if m2 == m:
+        raise SystemExit("MODEL_FILES strip failed: pattern not found in viewer3d.js")
+    return m2
+
+
 def read_b64(p):
     with open(p, "rb") as f:
         return base64.b64encode(f.read()).decode()
@@ -144,7 +161,7 @@ def main():
         {"file": "public/index.html", "data": minify_text("public/index.html", read_text(f"{APP_DIR}/public/index.html")), "encoding": "utf-8"},
         {"file": "public/styles.css", "data": minify_text("public/styles.css", read_text(f"{APP_DIR}/public/styles.css")), "encoding": "utf-8"},
         {"file": "public/app.js", "data": minify_text("public/app.js", read_text(f"{APP_DIR}/public/app.js")), "encoding": "utf-8"},
-        {"file": "public/viewer3d.js", "data": minify_text("public/viewer3d.js", read_text(f"{APP_DIR}/public/viewer3d.js")), "encoding": "utf-8"},
+        {"file": "public/viewer3d.js", "data": _min_viewer3d(read_text(f"{APP_DIR}/public/viewer3d.js")), "encoding": "utf-8"},
         {"file": "api/changan.js", "data": minify_text("api/changan.js", read_text(f"{APP_DIR}/api/changan.js")), "encoding": "utf-8"},
         {"file": "api/verify.js", "data": minify_text("api/verify.js", read_text(f"{APP_DIR}/api/verify.js")), "encoding": "utf-8"},
         {"file": "vercel.json", "data": read_text(f"{APP_DIR}/vercel.json"), "encoding": "utf-8"},

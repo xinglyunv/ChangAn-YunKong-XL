@@ -280,7 +280,7 @@ module.exports = async (req, res) => {
       }
       case 'air': {
         // 空调开关走开放网关：先拿 open_token，再调 car-control（openAir / closeAir）
-        const cmd = body.on ? 'openAir' : 'closeAir';
+        const cmd = body.open ? 'openAir' : 'closeAir';
         const ot = await getOpenToken(body.refreshToken || '');
         const openToken = ot.open_token || (ot.data && ot.data.open_token) || '';
         if (!openToken) return fail(res, (ot.data && ot.data.msg) || ot.msg || '换取 open_token 失败', { raw: ot });

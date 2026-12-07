@@ -43,7 +43,7 @@ body {
 svg { color: var(--icon); }
 /* 线性图标默认值（HTML 里不再逐个写 stroke 属性，省包体） */
 .nb-ico svg, .ctl-sq svg, .nb-msg svg, .nb-bt svg, #tabbar svg, .nb-pin svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.nb-knob svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nb-knob svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; width: 22px; height: 22px; }
 button { font-family: inherit; }
 .hidden { display: none !important; }
 .muted { color: var(--txt-3); font-size: 12px; line-height: 1.7; padding: 6px 2px; }
@@ -331,6 +331,7 @@ button { font-family: inherit; }
 .flags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .flags.hide { display: none; }
 .flag { font-size: 11px; line-height: 1; padding: 4px 9px; border-radius: 100px; color: #ffd08a; background: rgba(255, 176, 74, .14); border: 1px solid rgba(255, 176, 74, .34); }
+.nb-left{display:flex;align-items:center;gap:8px}
 .nb-top {
   position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between;
   margin: calc(var(--sat) * -1) -18px 0; padding: calc(var(--sat) + 8px) 18px 8px;
@@ -382,7 +383,6 @@ button { font-family: inherit; }
 .nb-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 52px; border-radius: 999px; background: rgba(36, 86, 230, .28); }
 .nb-knob { position: absolute; left: 0; top: 0; width: 52px; height: 52px; border-radius: 50%; background: #232c3d; color: #fff; display: grid; place-items: center; cursor: grab; touch-action: none; box-shadow: 0 4px 14px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .18); transition: filter .15s ease; }
 .nb-knob:active { filter: brightness(1.2); cursor: grabbing; }
-.nb-knob svg { width: 22px; height: 22px; }
 .nb-slide-label { font-size: 12px; color: var(--txt-2); white-space: nowrap; }
 .nb-div { height: 1px; background: var(--card-b); margin: 13px 6px; }
 .nb-mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 12px; }

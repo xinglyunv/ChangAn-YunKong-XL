@@ -1,1 +1,1 @@
-{"description":"免费版长安车控：长安官方接口 + 卡密验证，无服务器成本，开源免费","engines":{"node":">=18"},"name":"changan-car-control-free","private":true,"version":"1.0.0","dependencies":{"@capacitor/cli":"^9.1.0","@capacitor/core":"^9.1.0","@capacitor/ios":"^9.1.0"}}
+{"name":"changan-car-control-free","private":true,"version":"1.0.1","dependencies":{"@capacitor/cli":"^9.1.0","@capacitor/core":"^9.1.0","@capacitor/ios":"^9.1.0"}}

@@ -5,8 +5,9 @@
 (function () {
   'use strict';
   var VERSION = '1.0.0';
-  // App（Capacitor 原生）页面跑在 capacitor://localhost，相对路径调不到接口；
-  // 原生环境走线上 Vercel 地址，浏览器 H5 继续走同源相对路径（行为不变）。
+  // 原生跑在 capacitor://localhost，相对路径调不到接口：XXAuth（/api/verify）
+  // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
+  // 浏览器 H5 继续走同源相对路径（行为不变）。
   var API_BASE = (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? 'https://changan-car-control-free.vercel.app' : '';
   function apiUrl(p) { return API_BASE + p; }
   var LS = { token: 'changan_token', refresh: 'changan_refresh', phone: 'changan_phone', theme: 'changan_theme', wallpaper: 'changan_wallpaper', device: 'changan_device_id', air: 'changan_air_on', xxcard: 'changan_xxcard' };
@@ -60,7 +61,6 @@
     return String(v) + (unit || '');
   }
   function todayStr() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-  function nowStr() { return new Date().toLocaleString('zh-CN', { hour12: false }); }
 
   var toastTimer = null;
   function toast(msg) {
@@ -81,6 +81,7 @@
   /* ---------- 同源 API ---------- */
   async function callChangan(action, extra, opts) {
     opts = opts || {};
+    if (window.ChanganDirect) { var C = window.ChanganDirect; var d = await C(action, extra); if (d.relogin) sessionExpired(); return d; }
     var body = Object.assign({ action: action }, extra || {});
     if (state.token) body.token = state.token;
     if (state.refreshToken && action !== 'sendCode' && action !== 'login') body.refreshToken = state.refreshToken;
@@ -360,7 +361,7 @@
     ['changan_token', 'changan_refresh', 'changan_phone'].forEach(function (k) { localStorage.removeItem(k); });
     sessionStorage.removeItem(SS.pin);
     state.token = ''; state.refreshToken = ''; state.phone = ''; state.cars = []; state.carId = ''; state.statusData = null;
-    state.locked = null; renderLockMain();
+    state.locked = null; renderHomeActions();
     if (window.Changan3D && window.Changan3D.reset) window.Changan3D.reset();
     setLoggedIn(false);
     toast('已退出登录');
@@ -370,7 +371,7 @@
     ['changan_token', 'changan_refresh', 'changan_phone'].forEach(function (k) { localStorage.removeItem(k); });
     sessionStorage.removeItem(SS.pin);
     state.token = ''; state.refreshToken = ''; state.phone = ''; state.cars = []; state.carId = ''; state.statusData = null;
-    state.locked = null; renderLockMain();
+    state.locked = null; renderHomeActions();
     if (window.Changan3D && window.Changan3D.reset) window.Changan3D.reset();
     setLoggedIn(false);
     toast('登录已过期，请重新登录');
@@ -385,7 +386,7 @@
   async function loadCars() {
     try {
       var res = await callChangan('cars', {});
-      if (!res.ok) { toast(res.message || '车辆列表读取失败'); setLoggedIn(false); return; }
+      if (!res.ok) { toast(res.message || '车辆列表读取失败'); splashFail(); return; }
       state.cars = Array.isArray(res.cars) ? res.cars : [];
       setLoggedIn(true);
       if (!state.carId || !currentCar()) state.carId = state.cars[0] ? state.cars[0].carId : '';
@@ -402,7 +403,8 @@
       var ok = await checkCardGate();
       if (ok) { showPane('status'); await refreshStatus(true); loadLocation(false); loadTrips(); }
       else showGate();
-    } catch (e) { toast(e.message || '车辆列表读取失败'); }
+      endSplash();
+    } catch (e) { toast(e.message || '车辆列表读取失败'); splashFail(); }
   }
   function renderMine() {
     setText('minePhone', state.phone ? state.phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2') : '未登录');
@@ -628,8 +630,6 @@
       });
     }
     // 空调设定温度（只读）
-    var at = pick(flat, ['airtemp', 'actemp', 'settemp', 'cabintemp']);
-    if (at !== undefined && at !== null && at !== '') setText('airTemp', String(at).replace(/[^\d.]/g, '') || '--');
     var acOn = pick(flat, ['airstatus', 'acstatus', 'airconditionstatus']);
     if (acOn !== undefined) { state.airOn = isOn(acOn); localStorage.setItem(LS.air, state.airOn ? '1' : '0'); renderAir(); }
     // 控车开关状态
@@ -744,6 +744,7 @@
           var res = await callChangan('control', { carId: state.carId, cmd: cmd, pin: pin });
           if (res.ok) {
             toast(label + '：' + (res.result || '已下发'));
+            if(cmd==='LockDoor'||cmd==='UnLockDoor'){state.locked=cmd==='LockDoor';renderHomeActions();}
             if (res.taskId) {
               try {
                 var st = await callChangan('controlStatus', { carId: state.carId, taskId: res.taskId });
@@ -768,15 +769,10 @@
   /* ---------- 位置 ---------- */
   async function loadLocation(showToast) {
     if (!state.token || !state.carId) return;
-    try {
-      var res = await callChangan('location', { carId: state.carId });
-      if (!res.ok) {
-        setText('locNote', '定位失败：' + (res.message || '接口无响应') + '（位置接口暂不可用时显示未获取）');
-        if (showToast) toast(res.message || '定位失败');
-        return;
-      }
-      // 响应结构不固定：数组 / data / location / result 多层包装都解开
-      var d = res.data || {};
+    var res = null;
+    try { res = await callChangan('location', { carId: state.carId }); } catch (e) { res = null; }
+    // 失败也走同一份字段填充：空数据 → 地址未获取、经纬度/速度/时间 --、地图按钮点按提示暂无坐标，不留旧数据
+    var d = res && res.ok ? (res.data || {}) : {};
       for (var gi = 0; gi < 3 && d && typeof d === 'object'; gi++) {
         if (Array.isArray(d)) { d = d[0] || {}; continue; }
         var inner = d.data || d.location || d.result;
@@ -798,15 +794,16 @@
       var spd = numVal(pick(flat, ['speed', 'vehiclespeed', 'gpsspeed']));
       setText('locSpeed', isNaN(spd) ? '--' : (spd + ' km/h'));
       var tm = pick(flat, ['updatetime', 'gpstime', 'gpstimestamp', 'locationtime', 'time', 'timestamp']);
-      setText('locTime', tm !== undefined && tm !== '' ? fmt(tm) : (hasCoord ? nowStr() : '--'));
-      setText('locNote', hasCoord ? '位置接口暂不可用时显示未获取。' : '车辆未上报定位（停放状态下可能无新坐标）；位置接口暂不可用时显示未获取。');
+      setText('locTime', tm !== undefined && tm !== '' ? fmt(tm) : '--');
+      if (res && res.ok) setText('locNote', hasCoord ? '' : '车辆未上报定位（停放状态下可能无新坐标）。');
+      else setText('locNote', '定位失败：' + ((res && res.message) || '网络请求失败') + '（位置接口暂不可用时显示未获取）');
       var btn = $('locMapBtn');
       if (hasCoord) {
         btn.onclick = function () { window.open('https://uri.amap.com/marker?position=' + lng + ',' + lat + '&name=' + encodeURIComponent('车辆位置'), '_blank'); };
       } else {
         btn.onclick = function () { toast('暂无坐标'); };
       }
-    } catch (e) { if (showToast) toast(e.message || '定位失败'); }
+    if ((!res || !res.ok) && showToast) toast((res && res.message) || '网络请求失败');
   }
 
   /* ---------- 行程与操作记录 ---------- */
@@ -826,8 +823,7 @@
   function renderTripList(trips, err) {
     var box = $('tripList');
     if (!trips) { box.innerHTML = '<p class="muted">' + esc(err || '未获取') + '</p>'; return; }
-    if (!trips.length) { box.innerHTML = '<p class="muted">当日无行程</p>'; setText('tripSub', '当日无行程'); setNum('nbTripKm', null); state.oilTrip = null; if (oilMode() === 'trip') renderOil(state.grown); return; }
-    setText('tripSub', '当日 ' + trips.length + ' 段行程');
+    if (!trips.length) { box.innerHTML = '<p class="muted">当日无行程</p>'; setNum('nbTripKm', null); state.oilTrip = null; if (oilMode() === 'trip') renderOil(state.grown); return; }
     state.oilTrip = tripOilOf(trips);
     if (oilMode() === 'trip') renderOil(state.grown);
     var f0 = flatten(trips[0]);
@@ -1062,7 +1058,6 @@
 
   /* ---------- 空调 ---------- */
   function renderAir() {
-    setText('acState', state.airOn ? '运行中' : '已关闭');
     setText('airStateText', state.airOn ? '空调运行中' : '空调已关闭');
     var btn = $('airToggleBtn');
     if (btn) { btn.textContent = state.airOn ? '关闭空调' : '开启空调'; btn.classList.toggle('off', !state.airOn); }
@@ -1362,6 +1357,11 @@
     });
   }
 
+  /* ---------- 回前台刷新：切后台超 5 分钟回来静默刷车况+定位；PIN/确认弹层打开时不刷 ---------- */
+  var hidAt=0;
+  function backFg(){if(hidAt&&Date.now()-hidAt>3e5){hidAt=0;if(state.token&&state.carId&&!document.querySelector('.modal:not(.hidden)')){refreshStatus(false);loadLocation(false)}}}
+  document.addEventListener('visibilitychange',function(){if(document.hidden)hidAt=Date.now();else backFg()});
+  window.addEventListener('pageshow',backFg);
   /* ---------- 绑定 ---------- */
   function bind() {
     buildCtlCards();
@@ -1380,6 +1380,7 @@
       localStorage.setItem(OMK, oilMode() === 'trip' ? 'avg' : 'trip');
       renderOil(true);
     });
+    $('refreshBtn').addEventListener('click', function () { var b = $('refreshBtn'); b.disabled = true; refreshStatus(true); loadLocation(false); loadTrips(); setTimeout(function () { b.disabled = false; }, 1500); });
     $('carNameBtn').addEventListener('click', function (e) { e.stopPropagation(); toggleCarMenu(); });
     document.addEventListener('click', function (e) {
       var m = $('carMenu');
@@ -1506,6 +1507,10 @@
     loadTrips();
   }
 
+  /* ---------- 启动屏：复用 busy 遮罩（全屏+旋转圆环），登录页默认隐藏，只在 JS 判定后出现 ---------- */
+  var splash = 1;
+  function endSplash() { splash = 0; hide($('busyOverlay')); }
+  function splashFail() { var b = $('busyOverlay'); show(b); b.textContent = '重试'; b.onclick = function () { location.reload(); }; }
   /* ---------- 启动 ---------- */
   function init() {
     bind();
@@ -1514,7 +1519,8 @@
     applyWallpaper();
     renderAir();
     verifyInit();
-    if (state.token) { loadCars(); } else { setLoggedIn(false); }
+    if (state.token) { loadCars(); } else { setLoggedIn(false); endSplash(); }
+    setTimeout(function () { if (splash) { endSplash(); setLoggedIn(false); toast('加载超时'); } }, 9e3);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
