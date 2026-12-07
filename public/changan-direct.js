@@ -83,18 +83,63 @@
     var url = MIOV + '/cac/api/v1/oauth2/refresh_token?client_id=' + MIOV_CLIENT_ID + '&refresh_token=' + encodeURIComponent(rt) + '&grant_type=refresh_token';
     return getJson(url);
   }
-  async function withRefresh(fn, token, refreshTokenValue) {
-    var j = await fn(token);
-    if (j && isExpired(j) && refreshTokenValue) {
-      var r = await refreshToken(refreshTokenValue);
+  /* token 过期时间：登录/刷新返回的 expires_in 换算成绝对时间戳存起来，
+     没它就没法提前刷新，只能等 code==2 再抢刷。 */
+  var LS_EXP = 'changan_token_exp';
+  function saveExpiry(sec) {
+    try { if (sec && sec > 0) localStorage.setItem(LS_EXP, String(Date.now() + sec * 1000)); } catch (e) {}
+  }
+  function isNearExpiry() {
+    try {
+      var v = parseInt(localStorage.getItem(LS_EXP) || '', 10);
+      return !!v && Date.now() > v - 600000; // 10 分钟内过期就算快过期
+    } catch (e) { return false; }
+  }
+  /* 刷新单飞：并发调用共享同一次刷新。旧 refresh_token 一旦被消费就失效，
+     多路并行各刷一次会互相作废，只剩一个能活——启动时车况/定位/行程三路
+     并行正好撞上这个坑，表现为“打开 App 没多久就得重登”。 */
+  var refreshInflight = null;
+  function refreshShared(rt) {
+    if (refreshInflight) return refreshInflight;
+    var p = refreshToken(rt).then(function (r) {
       if (r && r.code === 0 && r.data && r.data.access_token) {
-        var nt = r.data.access_token;
-        j = await fn(nt);
+        // 刷新一成功立刻存新 token，别等重试——重试被拒时再存就晚了，
+        // 旧 refresh_token 已作废、新 refresh_token 又没存下，会话就彻底丢了。
+        saveTokens(r.data.access_token, r.data.refresh_token || null);
+        saveExpiry(r.data.expires_in);
+      }
+      return r;
+    }, function (e) {
+      return { code: -1, msg: (e && e.message) || '网络请求失败', _netErr: true };
+    });
+    refreshInflight = p;
+    p.then(function () { if (refreshInflight === p) refreshInflight = null; }, function () { if (refreshInflight === p) refreshInflight = null; });
+    return p;
+  }
+  async function withRefresh(fn, token, refreshTokenValue) {
+    var tk = token, rt = refreshTokenValue;
+    // 快过期先主动刷新（单飞），别等到 code==2 再抢刷
+    if (tk && rt && isNearExpiry()) {
+      var r0 = await refreshShared(rt);
+      if (r0 && r0.code === 0 && r0.data && r0.data.access_token) {
+        tk = r0.data.access_token;
+        if (r0.data.refresh_token) rt = r0.data.refresh_token;
+      }
+      // 主动刷新失败/断网：继续用旧 token 调接口，由下面的 reactive 逻辑处理
+    }
+    var j = await fn(tk);
+    if (j && isExpired(j) && rt) {
+      var r = await refreshShared(rt);
+      if (r && r._netErr) throw new Error('网络请求失败');
+      if (r && r.code === 0 && r.data && r.data.access_token) {
+        j = await fn(r.data.access_token);
         if (j && !isExpired(j)) {
-          j._newToken = nt;
+          j._newToken = r.data.access_token;
           if (r.data.refresh_token) j._newRefreshToken = r.data.refresh_token;
-          saveTokens(nt, r.data.refresh_token || null);
         }
+        // 刷新成功但重试仍过期：不踢回登录（多半是服务端瞬时问题），新 token
+        // 已经保存，下次调用会再试；只有刷新本身失败才算会话死亡。
+        return j;
       }
     }
     if (j && isExpired(j)) {
@@ -110,7 +155,12 @@
       headers: { 'Authorization': OPEN_BASIC, 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Dart/3.6 (dart:io)' },
       body: form({ grant_type: 'refresh_token', refresh_token: rt, client_id: OPEN_CLIENT_ID, client_secret: '' })
     });
-    return parseJson(r.text);
+    var j = parseJson(r.text);
+    // 换 open_token 也可能轮换 refresh_token：不保存就等于丢了新凭证，
+    // 下次 access_token 过期再刷旧的就刷不动，直接回登录页。
+    var nrt = j.refresh_token || (j.data && j.data.refresh_token);
+    if (nrt) saveTokens(null, nrt);
+    return j;
   }
 
   /* ---------- base64 / DER / SHA-256 / RSA-OAEP（纯 JS 兜底） ---------- */
@@ -273,9 +323,8 @@
       return await controlExecute(p);
     } catch (e) {
       if (refresh && looksExpired(e.message || '')) {
-        var r = await refreshToken(refresh);
+        var r = await refreshShared(refresh); // 单飞共享，refreshShared 里已存新 token
         if (r && r.code === 0 && r.data && r.data.access_token) {
-          saveTokens(r.data.access_token, r.data.refresh_token || refresh);
           return await controlExecute({ token: r.data.access_token, carId: p.carId, cmd: p.cmd, pin: p.pin });
         }
       }
@@ -299,10 +348,11 @@
           var j1 = await postForm(INCALL + '/app2/api/oauth2login/token/stageOne', form({ mobile: extra.phone, vercode: extra.code }));
           if (j1.code !== 0 || !j1.data || !j1.data.access_token) return fail((j1.data && j1.data.msg) || j1.msg || '登录失败', { raw: j1 });
           saveTokens(j1.data.access_token, j1.data.refresh_token || '');
+          saveExpiry(j1.data.expires_in);
           return ok({ token: j1.data.access_token, refreshToken: j1.data.refresh_token || '', expiresIn: j1.data.expires_in || 0, phone: extra.phone });
         }
         case 'refresh': {
-          var j2 = await refreshToken(extra.refreshToken || refresh);
+          var j2 = await refreshShared(extra.refreshToken || refresh);
           if (j2.code !== 0 || !j2.data || !j2.data.access_token) return fail((j2.data && j2.data.msg) || j2.msg || '刷新 token 失败', { raw: j2 });
           saveTokens(j2.data.access_token, j2.data.refresh_token || refresh);
           return ok({ token: j2.data.access_token, refreshToken: j2.data.refresh_token || refresh, expiresIn: j2.data.expires_in || 0 });

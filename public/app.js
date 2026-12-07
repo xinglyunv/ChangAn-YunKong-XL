@@ -8,7 +8,7 @@
   var L=localStorage,M=Math;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '1.0.6';
+  var VERSION = '1.0.7';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -76,11 +76,26 @@
   function applyNewTokens(res) {
     if (res && (res.newToken || res.newRefreshToken)) saveTokens(res.newToken || null, res.newRefreshToken || null);
   }
+  // H5 刷新单飞：并发调用共享同一次刷新，不让旧 refresh_token 被重复消费。
+  // 主动刷新只做在原生模块（changan-direct.js，不在 H5 包体内）；H5 靠
+  // reactive 刷新 + 单飞，反应式刷新本身已能保活。
+  var refreshInflight = null;
+  function refreshTokensH5() {
+    if (refreshInflight) return refreshInflight;
+    var p = fetch(apiUrl('/api/changan'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'refresh', refreshToken: state.refreshToken }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j.ok && j.token) { saveTokens(j.token, j.refreshToken); return true; } return false; })
+      .catch(function () { return false; });
+    refreshInflight = p;
+    var c = function () { if (refreshInflight === p) refreshInflight = null; };
+    p.then(c, c);
+    return p;
+  }
 
   /* ---------- 同源 API ---------- */
   async function callChangan(action, extra, opts) {
     opts = opts || {};
-    if (window.ChanganDirect) { var C = window.ChanganDirect; var d = await C(action, extra); if (d.relogin) sessionExpired(); return d; }
+    if (window.ChanganDirect) { var C = window.ChanganDirect; var d = await C(action, extra); applyNewTokens(d); if (d.relogin) sessionExpired(); return d; }
     var body = Object.assign({ action: action }, extra || {});
     if (state.token) body.token = state.token;
     if (state.refreshToken && action !== 'sendCode' && action !== 'login') body.refreshToken = state.refreshToken;
@@ -91,11 +106,7 @@
     } catch (e) { throw new Error('网络请求失败'); }
     applyNewTokens(res);
     if (!res.ok && !opts._retried && state.refreshToken && !/请重新登录/.test(res.message || '') && /过期|失效|token|invalid|expired|登录/i.test(res.message || '')) {
-      try {
-        var rr = await fetch(apiUrl('/api/changan'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'refresh', refreshToken: state.refreshToken }) });
-        var rj = await rr.json();
-        if (rj.ok && rj.token) { saveTokens(rj.token, rj.refreshToken); return callChangan(action, extra, { _retried: true }); }
-      } catch (e) { /* 刷新失败则走原错误 */ }
+      if (await refreshTokensH5()) return callChangan(action, extra, { _retried: true });
     }
     // 刷新也救不回来的过期：清掉旧 token，回登录页重登，不再反复刷。
     if (!res.ok && /请重新登录/.test(res.message || '')) { try { sessionExpired(); } catch (e) {} }
@@ -443,7 +454,7 @@
     } catch (e) { toast(e.message || '登录失败'); }
     finally { btn.disabled = false; btn.textContent = '登录并绑定车辆'; }
   }
-  function wipeLogin() { ['changan_token', 'changan_refresh', 'changan_phone'].forEach(function (k) { L.removeItem(k); }); }
+  function wipeLogin() { ['changan_token', 'changan_refresh', 'changan_phone', 'changan_token_exp'].forEach(function (k) { L.removeItem(k); }); }
   function logout() {
     fnBye();
     wipeLogin();

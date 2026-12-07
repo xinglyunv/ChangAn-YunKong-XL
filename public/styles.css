@@ -281,7 +281,7 @@ button { font-family: inherit; }
 }
 .cf-card {
   width: 100%; max-width: 380px; background: var(--sheet); border: 1px solid var(--card-b);
-  border-radius: 20px; padding: 20px;
+  border-radius: 20px; padding: 20px; max-height: calc(100dvh - 48px); overflow-y: auto;
 }
 .cf-t { font-size: 16px; font-weight: 700; }
 .cf-d { font-size: 13px; color: var(--txt-2); line-height: 1.7; margin-top: 8px; }
