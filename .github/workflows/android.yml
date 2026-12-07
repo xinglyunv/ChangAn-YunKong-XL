@@ -2,7 +2,7 @@ name: Android APK（Release 未签名，服务器签）
 
 # 手动触发：Actions 页选这个工作流 → Run workflow。
 # 产物是未签名 Release APK，下载后在服务器上用正式 release keystore 签名（apksigner，v1+v2），
-# 签完放到 /opt/changan-download/files/changan-1.0.6.apk 供下载页用。
+# 签完放到 /opt/changan-download/files/changan-1.0.7.apk 供下载页用。
 # 全程不在 CI 里放密钥库、不需要任何密钥。
 
 on:
