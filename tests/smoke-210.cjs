@@ -1,7 +1,7 @@
 /* 2.1.2 登录页回退冒烟：Node + jsdom 跑真实 public/app.js + features209.js + index.html。
    覆盖：导航顺序/功能页/卡片流/bottom sheet、控车页删分类标签+删记录按钮、
    首页删操作记录卡、快捷空调列表布局、单框验证码（无 6 格、无浮动标签）、
-   360 拍照按钮与文案、骨架屏、原始数据中文名、版本号 2.1.2、photograph 白名单。
+   360 拍照按钮与文案、骨架屏、原始数据中文名、版本号 2.1.3、photograph 白名单。
    运行：node tests/smoke-210.cjs（需 tests/node_modules/jsdom）。 */
 'use strict';
 const fs = require('fs');
@@ -81,7 +81,7 @@ function tabOrder(doc) {
   check('photograph 在 api/changan.js 白名单', API_SRC.includes("'photograph'"));
   check('photograph 在 changan-direct.js 白名单', DIRECT_SRC.includes("'photograph'"));
   check('photograph 在 CMD_LABEL', F209_SRC.includes("photograph: '车外拍照'"));
-  check('版本号 VERSION 2.1.2', APP_SRC.includes("VERSION = '2.1.2'"));
+  check('版本号 VERSION 2.1.2', APP_SRC.includes("VERSION = '2.1.3'"));
   check('styles.css 已删 .ctl-tab', CSS_SRC.indexOf('.ctl-tab') === -1, '仍有 .ctl-tab');
   check('styles.css 导航栏已降透明度', CSS_SRC.includes('--bar: rgba(22, 24, 31, .5)'));
 
@@ -117,7 +117,7 @@ function tabOrder(doc) {
   doc.getElementById('loginForm').dispatchEvent(new t.window.Event('submit', { bubbles: true, cancelable: true }));
   await sleep(1200);
   check('单框输 6 位登录进首页', !doc.getElementById('app').classList.contains('hidden'), 'app hidden=' + doc.getElementById('app').classList.contains('hidden'));
-  check('关于显示 2.1.2', doc.getElementById('latestVer').textContent === 'v2.1.2', doc.getElementById('latestVer').textContent);
+  check('关于显示 2.1.3', doc.getElementById('latestVer').textContent === 'v2.1.3', doc.getElementById('latestVer').textContent);
 
   // 首页：duo 只剩两格、快捷空调列表布局
   const duoIds = Array.from(doc.querySelector('.nb-duo').children).map((e) => e.id).join(',');

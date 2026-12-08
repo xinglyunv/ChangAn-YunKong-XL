@@ -8,7 +8,7 @@
   var L=localStorage,M=Math;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '2.1.2';
+  var VERSION = '2.1.3';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -123,9 +123,9 @@
   var tT = null;
   function toast(msg) {
     var t = $('toast'); if (!t) return;
-    tc(t, msg); t.classList.add('show');
+    tc(t, msg); t.classList.remove('hidden'); t.classList.add('show');
     clearTimeout(tT);
-    tT = setTimeout(function () { t.classList.remove('show'); }, 2600);
+    tT = setTimeout(function () { t.classList.remove('show'); t.classList.add('hidden'); }, 2600);
   }
 
   // C4 失败提示总开关（默认开）：操作失败的 toast 一律走这里，关掉就不弹。
