@@ -19,6 +19,11 @@
   var tirePressures = [null, null, null, null]; // FL FR RL RR
   var bodyState = {}; // DoorOpen_FL/FR/BL/BR, WindowOpen_*, LuggageDoorOpen: 0/1
 
+  // 3D 车模开关（设置页 changan_show3d，默认开）：关着就跳过模型加载，
+  // 渲染循环里也跳过重活，只留空转的 rAF；app.js 切回来时调 setVisible(true) 恢复。
+  var show3d = true;
+  try { show3d = localStorage.getItem('changan_show3d') !== '0'; } catch (e) { show3d = true; }
+
   function showFallback() { if (fallback) fallback.classList.remove('hidden'); }
   function hideFallback() { if (fallback) fallback.classList.add('hidden'); }
 
@@ -261,7 +266,15 @@
 
   function setModel(key) {
     var k = (key || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (!MODEL_URLS[k]) k = DEFAULT_MODEL;
+    // 两边都去掉 _ 再比：c281_p 这类带下划线的码，归一化后是 c281p，直接查表永远
+    // 对不上（1.0.7 的潜 bug：四个 _P 插混车型永远选不到，只能默认 c236）
+    var canon = null;
+    var keys = Object.keys(MODEL_URLS);
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].replace(/[^a-z0-9]/g, '') === k) { canon = keys[i]; break; }
+    }
+    k = canon || DEFAULT_MODEL;
+    if (!show3d) { pendingModelKey = k; return; } // 关着不加载，只记下要换的车型
     if (k === currentModelKey && model) return;
     loadModel(k, modelUrlFor(k));
   }
@@ -451,6 +464,15 @@
   window.Changan3D = {
     setCarState: setCarState,
     setModel: setModel,
+    setVisible: function (on) {
+      show3d = !!on;
+      if (!show3d) return;
+      if (!model && !loadingModel) {
+        var k = pendingModelKey || currentModelKey || DEFAULT_MODEL;
+        pendingModelKey = null;
+        loadModel(k, modelUrlFor(k));
+      } else resize();
+    },
     reset: function () { setCarState({ engineOn: false, drl: false, lowBeam: false, highBeam: false, hazard: false, driving: false, speedKmh: 0 }); },
     topView: enterTopView
   };
@@ -473,6 +495,7 @@
   var last = performance.now();
   function loop(now) {
     requestAnimationFrame(loop);
+    if (!show3d) { last = now; return; } // 开关关着：跳过混合器/相机/渲染重活
     var dt = Math.min(.05, (now - last) / 1000); last = now;
     if (mixer) mixer.update(dt);
     orbit.az += (orbit.tAz - orbit.az) * .12;
@@ -500,6 +523,7 @@
   requestAnimationFrame(loop);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) resize(); });
 
-  // 默认先加载 C236（三代逸动）；绑定车辆后 app.js 按 seriesCode 精确匹配调 setModel，匹配不到仍是 C236
-  loadModel(DEFAULT_MODEL, modelUrlFor(DEFAULT_MODEL));
+  // 默认先加载 C236（三代逸动）；绑定车辆后 app.js 按 series 码精确匹配调 setModel，匹配不到仍是 C236
+  // 3D 开关关着时不加载，等 setVisible(true) 再按当时要换的车型加载
+  if (show3d) loadModel(DEFAULT_MODEL, modelUrlFor(DEFAULT_MODEL));
 })();

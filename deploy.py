@@ -16,6 +16,12 @@ the limit: public/vendor/ (local Three.js, ~700KB) and
 public/changan-direct.js (native direct-to-Changan module) ship to the IPA
 via `cap sync` only; H5 loads Three.js from vendor/ with a CDN onerror
 fallback, and changan-direct.js 404s harmlessly in H5.
+viewer3d.js is also NOT in the list: the deployed index.html rewrites its
+<script src> to https://wwd.yxmama.com/viewer3d.js (same-version file served
+by the download server), saving ~14KB of payload; the source file stays in
+public/ for `cap sync` and for building the download-server copy
+(see _min_viewer3d). Run `python3 deploy.py --check` to measure the payload
+without deploying.
 """
 import base64
 import json
@@ -146,10 +152,10 @@ def minify_text(path, text):
 
 
 def _min_viewer3d(text):
-    """H5-only strip for the deployed copy: MODEL_FILES is only read inside
-    modelUrlFor() behind isNativeApp() && (short-circuit), so H5 never
-    evaluates it; the Capacitor App reads the untouched source via cap sync,
-    so local models keep working. Saves ~251 bytes of payload."""
+    """下载服务器用的 viewer3d.js 副本：与部署包同版本 minify + 去 MODEL_FILES。
+    H5 部署包里不再带 viewer3d.js（改走 https://wwd.yxmama.com/viewer3d.js），
+    但下载服务器上的那份仍由这段逻辑产出（部署前先传同版本文件到下载服务器）。
+    Saves ~251 bytes of payload."""
     m = minify_text("public/viewer3d.js", text)
     m2 = re.sub(r"var MODEL_FILES=\{[^}]*\};?", "", m)
     if m2 == m:
@@ -157,17 +163,20 @@ def _min_viewer3d(text):
     return m2
 
 
-def read_b64(p):
-    with open(p, "rb") as f:
-        return base64.b64encode(f.read()).decode()
-
-
-def main():
+def build_payload():
+    """Build the deployment JSON (minified) and return (args, payload_bytes).
+    viewer3d.js 不在部署文件清单里：index.html 里的相对引用在部署副本中改写成
+    绝对地址 https://wwd.yxmama.com/viewer3d.js（下载服务器上的同版本文件），
+    省约 14KB payload；index.html 源码里的相对路径不动，原生 cap sync 仍读本地文件。"""
+    html = minify_text("public/index.html", read_text(f"{APP_DIR}/public/index.html"))
+    html = html.replace('src="viewer3d.js"', 'src="https://wwd.yxmama.com/viewer3d.js"')
+    html = html.replace("src='viewer3d.js'", "src='https://wwd.yxmama.com/viewer3d.js'")
+    if "viewer3d.js" in html.replace("https://wwd.yxmama.com/viewer3d.js", ""):
+        raise SystemExit("viewer3d.js rewrite failed: relative src remains in deployed index.html")
     files = [
-        {"file": "public/index.html", "data": minify_text("public/index.html", read_text(f"{APP_DIR}/public/index.html")), "encoding": "utf-8"},
+        {"file": "public/index.html", "data": html, "encoding": "utf-8"},
         {"file": "public/styles.css", "data": minify_text("public/styles.css", read_text(f"{APP_DIR}/public/styles.css")), "encoding": "utf-8"},
         {"file": "public/app.js", "data": minify_text("public/app.js", read_text(f"{APP_DIR}/public/app.js")), "encoding": "utf-8"},
-        {"file": "public/viewer3d.js", "data": _min_viewer3d(read_text(f"{APP_DIR}/public/viewer3d.js")), "encoding": "utf-8"},
         {"file": "api/changan.js", "data": minify_text("api/changan.js", read_text(f"{APP_DIR}/api/changan.js")), "encoding": "utf-8"},
         {"file": "vercel.json", "data": read_text(f"{APP_DIR}/vercel.json"), "encoding": "utf-8"},
         {"file": "package.json", "data": read_text(f"{APP_DIR}/package.json"), "encoding": "utf-8"},
@@ -185,11 +194,22 @@ def main():
     # 上限按字节算（shell 单个参数 MAX_ARG_STRLEN=131072 字节）；
     # 中文在 UTF-8 下占 3 字节，len(字符数) 会低估，必须用字节数。
     payload_bytes = len(payload.encode("utf-8"))
+    return args, payload_bytes
+
+
+def main():
+    check_only = "--check" in sys.argv
+    args, payload_bytes = build_payload()
     if payload_bytes > MAX_ARG:
         print(f"payload too large: {payload_bytes} bytes > {MAX_ARG}, shrink the image or split the deploy", file=sys.stderr)
         sys.exit(1)
+    if check_only:
+        for f in args["requestBody"]["files"]:
+            print(f"  {f['file']}: {len(f['data'].encode('utf-8'))} bytes")
+        print(f"payload {payload_bytes} bytes (limit {MAX_ARG}, headroom {MAX_ARG - payload_bytes})")
+        return None
     with open(ARGS_FILE, "w") as f:
-        f.write(payload)
+        f.write(json.dumps(args, ensure_ascii=False))
     print(f"payload {payload_bytes} bytes, deploying...")
 
     # call-tool reads the JSON from the shell; use a file redirect via bash -c

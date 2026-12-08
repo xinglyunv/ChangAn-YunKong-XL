@@ -46,7 +46,10 @@
     <div class="nb-top rv" id="nbTop">
       <div class="nb-left">      <button class="nb-car" id="carNameBtn"><span id="carName">未绑定车辆</span><span class="nb-tri">▾</span></button>
       </div>
-      <button class="nb-msg" id="refreshBtn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4.5h-4.5"/></svg></button>
+      <div class="nb-tools">
+        <button class="nb-msg" id="editHomeBtn" aria-label="编辑首页"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z"/></svg></button>
+        <button class="nb-msg" id="refreshBtn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4.5h-4.5"/></svg></button>
+      </div>
     </div>
     <!-- 换车下拉 -->
     <div class="nb-menu hidden" id="carMenu"></div>
@@ -59,7 +62,7 @@
           <span class="nb-bt"><svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11-5.5 3.5v-14l5.5 3.5-11 11"/></svg></span>
         </div>
       </div>
-      <div class="nb-bar"><i id="sFuelBar" style="width:0%"><svg class="nb-wave" viewBox="0 0 240 4" preserveAspectRatio="none"><path d="M0,2 Q7.5,0 15,2 T30,2 T45,2 T60,2 T75,2 T90,2 T105,2 T120,2 T135,2 T150,2 T165,2 T180,2 T195,2 T210,2 T225,2 T240,2 V4 H0 Z"/></svg></i></div>
+      <div class="nb-bar"><i id="sFuelBar" style="width:0%"></i></div>
       <div class="nb-range">续航 <span id="sRangeKm">--</span> km</div>
     </div>
     <div class="flags hide" id="carFlags"></div>
@@ -136,6 +139,12 @@
         <div class="nb-trip-km"><span id="nbTripKm">--</span><small>km</small></div>
         <div class="nb-trip-total">总里程 <b id="nbTripTotal">--</b> km</div>
       </div>
+    </div>
+
+    <!-- 编辑模式：添加已隐藏的功能 -->
+    <div class="add-bar hidden" id="addBar">
+      <div class="add-hd">添加功能</div>
+      <div class="add-list" id="addList"></div>
     </div>
   </section>
 
@@ -235,27 +244,15 @@
         <button class="mini-btn" id="logoutBtn2">退出登录</button>
       </div>
     </div>
+    <div class="set-hd">设置</div>
+    <div class="set-list">
+      <div class="set-row" id="settingsRow"><div class="set-txt"><b>设置</b><span>外观、背景、3D 车模、首页布局</span></div></div>
+    </div>
     <div class="set-hd">车辆</div>
     <div id="carList"><p class="muted">未绑定车辆</p></div>
-    <div class="set-hd">外观</div>
-    <div class="set-list">
-      <div class="set-row">
-        <div class="set-txt"><b>外观</b><span>浅色 / 深色 / 跟随系统</span></div>
-        <div class="seg sm" id="themeSeg"><button data-theme="auto">跟随系统</button><button data-theme="light">浅色</button><button data-theme="dark">深色</button></div>
-      </div>
-      <div class="set-row">
-        <div class="set-txt"><b>背景图片</b><span>自定义首页背景</span></div>
-        <button class="mini-btn" id="wallpaperBtn">选择图片</button>
-        <input type="file" id="wallpaperInput" accept="image/*" class="hidden">
-      </div>
-      <div class="set-row">
-        <div class="set-txt"><b>恢复默认背景</b><span>清除自定义背景</span></div>
-        <button class="mini-btn" id="wallpaperResetBtn">恢复</button>
-      </div>
-    </div>
     <div class="set-hd">关于</div>
     <div class="set-list">
-      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v1.0.7</span></div></div>
+      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v1.0.8</span></div></div>
       <div class="set-row" id="thanksRow"><div class="set-txt"><b>鸣谢开发者</b><span>查看</span></div></div>
       <div class="set-row" id="msgsRow"><div class="set-txt"><b>消息中心</b><span>站内信</span></div></div>
       <div class="set-row hidden" id="qqRow"><div class="set-txt"><b id="qqLab">QQ交流群</b><span id="qqNum"></span></div></div>
@@ -277,6 +274,42 @@
     <div id="donateList"><p class="muted">暂无捐赠记录</p></div>
     </div>
     <div class="foot">长安车控 · 免费版</div>
+  </section>
+
+  <!-- ===== 设置 ===== -->
+  <section class="pane hidden" data-pane="settings">
+    <div class="page-title">设置</div>
+    <button class="btn ghost" id="settingsBackBtn">返回我的</button>
+    <div class="set-hd">外观</div>
+    <div class="set-list">
+      <div class="set-row">
+        <div class="set-txt"><b>外观</b><span>浅色 / 深色 / 跟随系统</span></div>
+        <div class="seg sm" id="themeSeg"><button data-theme="auto">跟随系统</button><button data-theme="light">浅色</button><button data-theme="dark">深色</button></div>
+      </div>
+      <div class="set-row">
+        <div class="set-txt"><b>背景图片</b><span>自定义首页背景</span></div>
+        <button class="mini-btn" id="wallpaperBtn">选择图片</button>
+        <input type="file" id="wallpaperInput" accept="image/*" class="hidden">
+      </div>
+      <div class="set-row">
+        <div class="set-txt"><b>恢复默认背景</b><span>清除自定义背景</span></div>
+        <button class="mini-btn" id="wallpaperResetBtn">恢复</button>
+      </div>
+    </div>
+    <div class="set-hd">3D 车模</div>
+    <div class="set-list">
+      <div class="set-row">
+        <div class="set-txt"><b>3D 车模</b><span>关闭后隐藏首页 3D 舞台</span></div>
+        <button class="mini-btn" id="show3dBtn">开</button>
+      </div>
+    </div>
+    <div class="set-hd">首页布局</div>
+    <div class="set-list">
+      <div class="set-row">
+        <div class="set-txt"><b>恢复首页默认布局</b><span>清除自定义添加、删除与排序</span></div>
+        <button class="mini-btn" id="resetLayoutBtn">恢复</button>
+      </div>
+    </div>
   </section>
 
   <!-- ===== 消息中心 ===== -->

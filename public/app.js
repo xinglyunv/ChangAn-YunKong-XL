@@ -8,13 +8,13 @@
   var L=localStorage,M=Math;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '1.0.7';
+  var VERSION = '1.0.8';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
   var API_BASE = (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? 'https://changan-car-control-free.vercel.app' : '';
   function apiUrl(p) { return API_BASE + p; }
-  var LS = { token: 'changan_token', refresh: 'changan_refresh', phone: 'changan_phone', theme: 'changan_theme', wallpaper: 'changan_wallpaper', device: 'changan_device_id', air: 'changan_air_on', fntok: 'changan_fntoken', fnka: 'changan_fnka' };
+  var LS = { token: 'changan_token', refresh: 'changan_refresh', phone: 'changan_phone', theme: 'changan_theme', wallpaper: 'changan_wallpaper', device: 'changan_device_id', air: 'changan_air_on', fntok: 'changan_fntoken', fnka: 'changan_fnka', layout: 'changan_home_layout', show3d: 'changan_show3d' };
   var SS = { pin: 'changan_pin' };
   var ALLOWED = ['LockDoor', 'UnLockDoor', 'OpenWindow', 'CloseWindow', 'WindowSlit', 'SkyWindowLiftUp', 'OpenDormer', 'CloseDormer', 'RemoteSearchCar', 'OpenEngine', 'CloseEngine', 'FlashLight'];
 
@@ -30,18 +30,59 @@
   };
 
   /* ---------- 车型 → 3D 模型 ---------- */
-  // 只认车辆接口返回的 seriesCode 精确值（不分大小写）；seriesName/series 不参与匹配，
+  // 只认车辆接口返回的 series 码精确值（不分大小写）；seriesName 永远不参与匹配，
   // 更不做前缀猜——接口没给或给不出精确值时一律默认 C236（三代逸动），绝不猜成别的车型。
+  // 诊断（2026-12-08）：拆包文档只写“车辆列表取 carId、车型、车牌”，没给任何字段名；
+  // 代码里 carNameOf 读 carName/seriesName/seriesCode/name/model、renderMine 读
+  // plateNo/plate/plateNumber、vin/vinCode——全是“可能叫这个”的宽容读取，没有一份实测
+  // 抓包证明车辆对象到底长什么样。所以修法不是“把 seriesCode 改成别的名”，而是
+  // 归一化：顶层或一层嵌套对象（series/carInfo/car/data/vehicle）里所有叫 series
+  // 码的字段（seriesCode/series/carSeriesCode/series_code/seriescode）都认，
+  // 但值仍须是 13 个已知码之一才认；seriesName 永远不读。接口真没给精确值就默认 C236。
   var CAR_MODEL_KEYS = ['c211', 'c236', 'c281', 'c281_p', 'c589', 'c589_p', 'cd569', 's202', 's203', 's203_p', 's311', 's311_p', 's311mca'];
   function detectModelKey(seriesCode) {
     if (!seriesCode) return null;
     var raw = String(seriesCode).toLowerCase().trim().replace(/[^a-z0-9]/g, '');
-    return CAR_MODEL_KEYS.indexOf(raw) !== -1 ? raw : null;
+    // 两边都去掉 _ 再比：码表里的 c281_p 这类带下划线的码，输入归一化后是 c281p，
+    // 直接比会永远对不上（1.0.7 的潜 bug：四个 _P 插混车型永远选不到，只能默认 c236）
+    for (var i = 0; i < CAR_MODEL_KEYS.length; i++) {
+      if (CAR_MODEL_KEYS[i].replace(/[^a-z0-9]/g, '') === raw) return CAR_MODEL_KEYS[i];
+    }
+    return null;
+  }
+  var SERIES_CODE_FIELDS = ['seriescode', 'series', 'carseriescode', 'series_code'];
+  function carModelKeyOf(car) {
+    if (!car || typeof car !== 'object') return null;
+    function scan(obj) {
+      if (!obj || typeof obj !== 'object') return null;
+      var ks = Object.keys(obj);
+      for (var i = 0; i < ks.length; i++) {
+        var lk = ks[i].toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (SERIES_CODE_FIELDS.indexOf(lk) !== -1) {
+          var k = detectModelKey(obj[ks[i]]);
+          if (k) return k;
+        }
+      }
+      return null;
+    }
+    var k = scan(car);
+    if (k) return k;
+    // 一层嵌套对象：键名大小写不敏感（carInfo / CarInfo 都认）
+    var nested = ['series', 'carinfo', 'car', 'data', 'vehicle'];
+    var cks = Object.keys(car);
+    for (var j = 0; j < nested.length; j++) {
+      for (var m = 0; m < cks.length; m++) {
+        if (cks[m].toLowerCase().replace(/[^a-z0-9]/g, '') !== nested[j]) continue;
+        var sub = car[cks[m]];
+        if (sub && typeof sub === 'object') { k = scan(sub); if (k) return k; }
+      }
+    }
+    return null;
   }
   function applyCarModel() {
     if (!window.Changan3D || !window.Changan3D.setModel) return;
     var car = currentCar();
-    var key = detectModelKey(car && car.seriesCode) || 'c236';
+    var key = carModelKeyOf(car) || 'c236';
     window.Changan3D.setModel(key);
   }
 
@@ -116,6 +157,24 @@
     var id = L.getItem(LS.device);
     if (!id) { id = 'web-' + M.random().toString(36).slice(2) + Date.now().toString(36); L.setItem(LS.device, id); }
     return id;
+  }
+  /* ---------- 登录上报（管理后台 /admin/api/app-login） ----------
+     登录成功后报一次；已登录直接进 App 时由车辆列表加载成功触发；每个会话只报一次。
+     5 秒超时，失败静默：不阻塞登录、不弹 toast、不重试。手机号只发这一个接口，
+     不打进任何日志/console，不出现在其他任何请求里。 */
+  var loginReported = false;
+  function reportLogin() {
+    if (loginReported || !state.phone) return;
+    loginReported = true;
+    try {
+      var opts = {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: state.phone, carId: state.carId || '', deviceId: deviceId(), appVersion: VERSION })
+      };
+      if (window.AbortSignal && AbortSignal.timeout) opts.signal = AbortSignal.timeout(5e3);
+      fetch(ADMIN_BASE + '/admin/api/app-login', opts).catch(function () {});
+    } catch (e) {}
   }
   /* ---------- 飞鸟快验 + 管理后台（自建验证）----------
      飞鸟走 https://wws.yxmama.com（/Api → 飞鸟 18888），管理后台走 https://wwa.yxmama.com
@@ -496,6 +555,7 @@
       if (!state.carId || !currentCar()) state.carId = state.cars[0] ? state.cars[0].carId : '';
       renderMine();
       applyCarModel();
+      reportLogin();
       if (!state.cars.length) {
         setText('carName', '未绑定车辆');
         state.locked = null; renderHomeActions();
@@ -580,18 +640,192 @@
     var sl = $('slideLabel'); if (sl) sl.textContent = state.engOn ? '滑动熄火' : '滑动启动车辆';
     setSlidePos(state.engOn ? 1 : 0, true);
   }
+
+  /* ---------- 首页自定义布局（1.0.8） ----------
+     可自定义：操作卡片 6 个动作（解锁/滑动启动/锁车/车窗留缝/天窗/空调页面）、
+     数据小卡 3 张（胎压/油耗/温度）、duo 卡 2 张（位置/最近行程）。
+     油量 hero 与 3D 舞台是核心，不参与自定义（舞台由 3D 开关控制）。
+     不用拖拽：编辑模式下每块右上角 × 删除、↑/↓ 调顺序，底部“添加功能”加回已隐藏的。
+     配置存 localStorage changan_home_layout：只存可见顺序 + hidden 清单；
+     恢复默认 = 清掉这条 key。未绑定车辆时仍按老规则：数据位 -- /未获取、控件禁用。 */
+  var HOME_BLOCKS = {
+    actions: ['unlock', 'start', 'lock', 'slit', 'sunroof', 'air'],
+    minis: ['tire', 'oil', 'temp'],
+    duos: ['loc', 'trip']
+  };
+  var HOME_LABELS = {
+    unlock: '解锁', start: '滑动启动', lock: '锁车', slit: '车窗留缝', sunroof: '天窗', air: '空调页面',
+    tire: '胎压', oil: '油耗', temp: '温度', loc: '位置', trip: '最近行程'
+  };
+  var ACTION_EL = { unlock: 'unlockBtn', start: 'slideStart', lock: 'lockBtn', slit: 'slitBtn', sunroof: 'sunroofBtn', air: 'airPageBtn' };
+  var MINI_EL = { tire: 'statTire', oil: 'statOil', temp: 'statTemp' };
+  var DUO_EL = { loc: 'locCard', trip: 'tripCard' };
+  function normalizeHomeLayout(raw) {
+    raw = raw || {};
+    var hid = raw.hidden || {};
+    var out = { v: 1, actions: [], minis: [], duos: [], hidden: { actions: [], minis: [], duos: [] } };
+    ['actions', 'minis', 'duos'].forEach(function (g) {
+      var h = {}, seen = {};
+      (Array.isArray(hid[g]) ? hid[g] : []).forEach(function (id) { if (HOME_BLOCKS[g].indexOf(id) !== -1) h[id] = 1; });
+      out.hidden[g] = Object.keys(h);
+      var arr = Array.isArray(raw[g]) ? raw[g] : [];
+      arr.forEach(function (id) { if (HOME_BLOCKS[g].indexOf(id) !== -1 && !h[id] && !seen[id]) { seen[id] = 1; out[g].push(id); } });
+      HOME_BLOCKS[g].forEach(function (id) { if (!h[id] && !seen[id]) out[g].push(id); });
+    });
+    return out;
+  }
+  function loadHomeLayout() {
+    try {
+      var raw = JSON.parse(L.getItem(LS.layout) || 'null');
+      if (raw) return normalizeHomeLayout(raw);
+    } catch (e) {}
+    return normalizeHomeLayout(null);
+  }
+  function saveHomeLayout(l) { try { L.setItem(LS.layout, JSON.stringify(l)); } catch (e) {} }
+  var homeLayout = loadHomeLayout();
+  var homeEditing = false;
+  function applyHomeLayout() {
+    var card = $('nbCard');
+    if (card) {
+      var rows = card.querySelectorAll('.nb-row');
+      var r1 = rows[0], r2 = rows[1], div = card.querySelector('.nb-div');
+      var vis = [];
+      homeLayout.actions.forEach(function (id) { var el = $(ACTION_EL[id]); if (el) vis.push(el); });
+      vis.forEach(function (el) { el.remove(); });
+      vis.forEach(function (el, i) { (i < 3 ? r1 : r2).appendChild(el); });
+      if (div) div.style.display = (r1.children.length && r2.children.length) ? '' : 'none';
+      card.style.display = vis.length ? '' : 'none';
+    }
+    var mini = document.querySelector('.nb-mini');
+    if (mini) {
+      var mv = [];
+      homeLayout.minis.forEach(function (id) { var el = $(MINI_EL[id]); if (el) mv.push(el); });
+      mv.forEach(function (el) { el.remove(); });
+      mv.forEach(function (el) { mini.appendChild(el); });
+      ['tire', 'oil', 'temp'].forEach(function (id) {
+        var el = $(MINI_EL[id]); if (el) el.style.display = homeLayout.minis.indexOf(id) !== -1 ? '' : 'none';
+      });
+      mini.style.display = mv.length ? '' : 'none';
+    }
+    var duo = document.querySelector('.nb-duo');
+    if (duo) {
+      var dv = [];
+      homeLayout.duos.forEach(function (id) { var el = $(DUO_EL[id]); if (el) dv.push(el); });
+      dv.forEach(function (el) { el.remove(); });
+      dv.forEach(function (el) { duo.appendChild(el); });
+      ['loc', 'trip'].forEach(function (id) {
+        var el = $(DUO_EL[id]); if (el) el.style.display = homeLayout.duos.indexOf(id) !== -1 ? '' : 'none';
+      });
+      duo.style.display = dv.length ? '' : 'none';
+    }
+    renderEditControls();
+  }
+  function homeMove(g, id, dir) {
+    var arr = homeLayout[g], i = arr.indexOf(id), j = i + dir;
+    if (i < 0 || j < 0 || j >= arr.length) return;
+    arr[i] = arr[j]; arr[j] = id;
+    saveHomeLayout(homeLayout); applyHomeLayout();
+  }
+  function homeRemove(g, id) {
+    var arr = homeLayout[g], i = arr.indexOf(id);
+    if (i !== -1) arr.splice(i, 1);
+    if (homeLayout.hidden[g].indexOf(id) === -1) homeLayout.hidden[g].push(id);
+    saveHomeLayout(homeLayout); applyHomeLayout();
+  }
+  function homeAdd(g, id) {
+    var h = homeLayout.hidden[g], i = h.indexOf(id);
+    if (i !== -1) h.splice(i, 1);
+    if (homeLayout[g].indexOf(id) === -1) homeLayout[g].push(id);
+    saveHomeLayout(homeLayout); applyHomeLayout();
+  }
+  function editCtl(g, id) {
+    var box = document.createElement('span');
+    box.className = 'ed-ctl';
+    function mk(t, fn) {
+      // 用 span 不用 button：.nb-act 本身就是 <button>，里面不能再嵌套 button
+      var b = document.createElement('span');
+      b.className = 'ed-btn'; b.textContent = t;
+      b.addEventListener('click', function (e) { e.stopPropagation(); e.preventDefault(); fn(); });
+      box.appendChild(b);
+    }
+    mk('×', function () { homeRemove(g, id); });
+    mk('↑', function () { homeMove(g, id, -1); });
+    mk('↓', function () { homeMove(g, id, 1); });
+    return box;
+  }
+  function renderEditControls() {
+    QA('.ed-ctl').forEach(function (el) { el.remove(); });
+    var bar = $('addBar'), list = $('addList');
+    if (!homeEditing) { if (bar) bar.classList.add('hidden'); return; }
+    function tag(g, id, elId) {
+      var el = $(elId);
+      if (!el) return;
+      el.appendChild(editCtl(g, id));
+    }
+    homeLayout.actions.forEach(function (id) { tag('actions', id, ACTION_EL[id]); });
+    homeLayout.minis.forEach(function (id) { tag('minis', id, MINI_EL[id]); });
+    homeLayout.duos.forEach(function (id) { tag('duos', id, DUO_EL[id]); });
+    if (bar && list) {
+      list.innerHTML = '';
+      var anyHidden = false;
+      ['actions', 'minis', 'duos'].forEach(function (g) {
+        homeLayout.hidden[g].forEach(function (id) {
+          anyHidden = true;
+          var b = document.createElement('button');
+          b.type = 'button'; b.className = 'add-item'; b.textContent = HOME_LABELS[id] || id;
+          b.addEventListener('click', function () { homeAdd(g, id); });
+          list.appendChild(b);
+        });
+      });
+      bar.classList.toggle('hidden', !anyHidden);
+    }
+    var eb = $('editHomeBtn');
+    if (eb) eb.classList.add('on');
+  }
+  function setHomeEditing(on) {
+    homeEditing = on;
+    var app = $('app');
+    if (app) app.classList.toggle('editing', on);
+    var eb = $('editHomeBtn');
+    if (eb) eb.classList.toggle('on', on);
+    renderEditControls();
+  }
+
+  /* ---------- 3D 车模开关（1.0.8，设置页） ----------
+     localStorage changan_show3d：'0'=关，默认开。关闭后首页 #stage 整个隐藏
+     （俯视按钮与提示一起藏），布局自然收拢不留空块；打开后恢复显示并触发一次
+     resize 让画布恢复；viewer3d.js 启动时读同一开关，关着就跳过模型加载与渲染重活。 */
+  function show3dEnabled() {
+    try { return L.getItem(LS.show3d) !== '0'; } catch (e) { return true; }
+  }
+  function applyShow3d() {
+    var on = show3dEnabled();
+    var st = $('stage');
+    if (st) st.classList.toggle('hidden', !on);
+    var btn = $('show3dBtn');
+    if (btn) btn.textContent = on ? '开' : '关';
+    if (window.Changan3D && window.Changan3D.setVisible) window.Changan3D.setVisible(on);
+    if (on) setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 60);
+  }
+  function setShow3d(on) {
+    try { L.setItem(LS.show3d, on ? '1' : '0'); } catch (e) {}
+    applyShow3d();
+  }
   function renderFlags(flat, has) {
     var box = $('carFlags'); if (!box) return;
+    // 与 3D 共用同一份 readBody 映射，不再各写一套子串匹配
+    var b = readBody(flat);
     var items = [];
-    function chk(needles, label) {
-      var v = pick(flat, needles);
-      if (v !== undefined && isOpen(v)) items.push(label);
+    if (b.doorFL) items.push('左前门开着');
+    if (b.doorBL) items.push('左后门开着');
+    if (b.winFL || b.winFR || b.winBL || b.winBR) items.push('车窗开着');
+    else {
+      // 聚合字段 windowStatus：只有它时表示车窗有开合，不知道是哪一扇，只亮总提示
+      var ws = getField(flat, ['windowstatus']);
+      if (ws !== undefined && isOpen(ws)) items.push('车窗开着');
     }
-    chk(['frontleftdoor', 'leftfrontdoor', 'driverdoor', 'lfdoor'], '左前门开着');
-    chk(['rearleftdoor', 'leftreardoor', 'lrdoor'], '左后门开着');
-    chk(['windowstatus', 'window'], '车窗开着');
-    chk(['sunroof', 'skylight', 'dormer'], '天窗开着');
-    chk(['trunk', 'tailgate', 'boot'], '后备箱开着');
+    if (b.sunroof) items.push('天窗开着');
+    if (b.trunk) items.push('后备箱开着');
     if (!has || !items.length) { box.classList.add('hide'); box.innerHTML = ''; return; }
     box.classList.remove('hide');
     box.innerHTML = items.map(function (t) { return '<span class="flag">' + esc(t) + '</span>'; }).join('');
@@ -719,13 +953,13 @@
     setNum('nbTripTotal', odo !== undefined && odo !== '' && !isNaN(numVal(odo)) ? numVal(odo) : null);
     // 锁状态 + 解锁/锁车按钮 + 滑动启动文案与滑钮位置
     state.locked = has ? readLock(flat) : null;
-    var engV0 = pick(flat, ['enginestatus', 'engine', 'remotengine']);
+    var engV0 = getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']);
     state.engOn = engV0 !== undefined ? isOn(engV0) : false;
     state.body = readBody(flat);
     renderHomeActions();
     // 3D 车模实时跟随
     if (window.Changan3D && window.Changan3D.setCarState) {
-      var engV = pick(flat, ['enginestatus', 'engine', 'remotengine']);
+      var engV = getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']);
       var drlV = pick(flat, ['drl', 'daytimerunninglight', 'daylight']);
       var lowV = pick(flat, ['lowbeam', 'low', 'headlight', 'light', 'lamp']);
       var highV = pick(flat, ['highbeam', 'high']);
@@ -764,38 +998,76 @@
     return [fl, fr, rl, rr];
   }
   // 车门/车窗/天窗/后备箱开合（1=开，0=关），驱动 3D 模型动画
+  // 精确字段名候选表（flat 的 key 已全小写）：一律精确匹配，绝不用子串 pick。
+  // 根因（2026-12-08 复现证实）：旧 readBody 用 pick() 子串匹配，门窗一体字段
+  // frontLeftDoorWindow 同时含 door 与 window——门候选 frontLeftDoor 是它的子串，
+  // 窗候选 frontLeftWindow 又不是它的子串（中间隔着 door）。只开窗时门被误认成开
+  // （doorFL=1），窗反而认不出来（winFL=0）；结果还随服务端字段顺序变。
+  // 修法：门/窗/天窗/后备箱各走自己的精确候选表，窗表里明确列出一体字段名；
+  // 门匹配时再加一道防护：含 window 的 key 一律跳过。
+  var BODY_FIELDS = {
+    doorFL: ['frontleftdoor', 'leftfrontdoor', 'driverdoor', 'lfdoor'],
+    doorFR: ['frontrightdoor', 'rightfrontdoor', 'passengerdoor', 'rfdoor'],
+    doorBL: ['rearleftdoor', 'leftreardoor', 'lrdoor'],
+    doorBR: ['rearrightdoor', 'rightreardoor', 'rrdoor'],
+    winFL: ['frontleftwindow', 'leftfrontwindow', 'driverwindow', 'flwindow', 'frontleftdoorwindow', 'leftfrontdoorwindow', 'driverdoorwindow'],
+    winFR: ['frontrightwindow', 'rightfrontwindow', 'passengerwindow', 'frwindow', 'frontrightdoorwindow', 'rightfrontdoorwindow', 'passengerdoorwindow'],
+    winBL: ['rearleftwindow', 'leftrearwindow', 'rlwindow', 'rearleftdoorwindow', 'leftreardoorwindow'],
+    winBR: ['rearrightwindow', 'rightrearwindow', 'rrwindow', 'rearrightdoorwindow', 'rightreardoorwindow'],
+    sunroof: ['sunroof', 'skylight', 'dormer', 'sunroofstatus', 'skylightstatus'],
+    trunk: ['trunk', 'tailgate', 'boot', 'luggagedoor', 'trunkdoor']
+  };
+  // 精确取字段：key 全等于目标，或以 '.' + 目标结尾（扁平化后的嵌套 key）。
+  // isDoor 时排除含 window 的 key——门字段绝不能取门窗一体字段的值。
+  function bodyVal(flat, names, isDoor) {
+    var keys = Object.keys(flat);
+    for (var i = 0; i < names.length; i++) {
+      var n = names[i];
+      for (var j = 0; j < keys.length; j++) {
+        if (keys[j] === n || keys[j].slice(-(n.length + 1)) === '.' + n) {
+          if (isDoor && keys[j].indexOf('window') !== -1) continue;
+          return flat[keys[j]];
+        }
+      }
+    }
+    return undefined;
+  }
   function readBody(flat) {
-    function st(needles) {
-      var v = pick(flat, needles);
+    function st(names, isDoor) {
+      var v = bodyVal(flat, names, isDoor);
       if (v === undefined) return 0;
       return isOpen(v) ? 1 : 0;
     }
     return {
-      doorFL: st(['frontleftdoor', 'leftfrontdoor', 'driverdoor', 'lfdoor']),
-      doorFR: st(['frontrightdoor', 'rightfrontdoor', 'passengerdoor', 'rfdoor']),
-      doorBL: st(['rearleftdoor', 'leftreardoor', 'lrdoor']),
-      doorBR: st(['rearrightdoor', 'rightreardoor', 'rrdoor']),
-      winFL: st(['frontleftwindow', 'leftfrontwindow', 'driverwindow', 'flwindow']),
-      winFR: st(['frontrightwindow', 'rightfrontwindow', 'passengerwindow', 'frwindow']),
-      winBL: st(['rearleftwindow', 'leftrearwindow', 'rlwindow']),
-      winBR: st(['rearrightwindow', 'rightrearwindow', 'rrwindow']),
-      sunroof: st(['sunroof', 'skylight', 'dormer']),
-      trunk: st(['trunk', 'tailgate', 'boot', 'luggagedoor'])
+      doorFL: st(BODY_FIELDS.doorFL, true),
+      doorFR: st(BODY_FIELDS.doorFR, true),
+      doorBL: st(BODY_FIELDS.doorBL, true),
+      doorBR: st(BODY_FIELDS.doorBR, true),
+      winFL: st(BODY_FIELDS.winFL),
+      winFR: st(BODY_FIELDS.winFR),
+      winBL: st(BODY_FIELDS.winBL),
+      winBR: st(BODY_FIELDS.winBR),
+      sunroof: st(BODY_FIELDS.sunroof),
+      trunk: st(BODY_FIELDS.trunk)
     };
   }
   function syncControlStates(flat, has) {
     var lk = readLock(flat);
     setCtl('cs-LockDoor', !has || lk === null ? '未获取' : (lk ? '已锁车' : '未锁车'));
     setCtl('cs-UnLockDoor', !has || lk === null ? '未获取' : (lk ? '已锁车' : '已解锁'));
-    var win = pick(flat, ['windowstatus', 'window']);
+    // 车窗/天窗走同一份 readBody 精确映射，不再子串 pick；只有聚合字段 windowStatus
+    // 时才用它兜底（不知道是哪一扇，只知道有开合）
+    var bd = readBody(flat);
+    var winOpen = bd.winFL || bd.winFR || bd.winBL || bd.winBR;
+    var winKnown = winOpen || getField(flat, ['windowstatus']) !== undefined;
     ['cs-OpenWindow', 'cs-CloseWindow', 'cs-WindowSlit'].forEach(function (id) {
-      setCtl(id, !has || win === undefined ? '未获取' : (isOpen(win) ? '车窗已开' : '车窗已关'));
+      setCtl(id, !has || !winKnown ? '未获取' : (winOpen || isOpen(getField(flat, ['windowstatus'])) ? '车窗已开' : '车窗已关'));
     });
-    var sun = pick(flat, ['sunroof', 'skylight', 'dormer']);
+    var sunKnown = bd.sunroof || getField(flat, BODY_FIELDS.sunroof) !== undefined;
     ['cs-SkyWindowLiftUp', 'cs-OpenDormer', 'cs-CloseDormer'].forEach(function (id) {
-      setCtl(id, !has || sun === undefined ? '未获取' : (isOpen(sun) ? '天窗已开' : '天窗已关'));
+      setCtl(id, !has || !sunKnown ? '未获取' : (bd.sunroof ? '天窗已开' : '天窗已关'));
     });
-    var eng = pick(flat, ['enginestatus', 'engine', 'remotengine']);
+    var eng = getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']);
     setCtl('cs-OpenEngine', !has || eng === undefined ? '未获取' : (isOn(eng) ? '发动机运行中' : '发动机已熄火'));
     setCtl('cs-CloseEngine', !has || eng === undefined ? '未获取' : (isOn(eng) ? '发动机运行中' : '发动机已熄火'));
     setCtl('cs-RemoteSearchCar', '待执行');
@@ -1503,6 +1775,15 @@
       renderOil(true);
     });
     $('refreshBtn').addEventListener('click', function () { var b = $('refreshBtn'); b.disabled = true; refreshStatus(true); loadLocation(false); loadTrips(); setTimeout(function () { b.disabled = false; }, 1500); });
+    var eb = $('editHomeBtn'); if (eb) eb.addEventListener('click', function () { setHomeEditing(!homeEditing); });
+    var sr = $('settingsRow'); if (sr) sr.addEventListener('click', function () { showPane('settings'); });
+    var sb = $('settingsBackBtn'); if (sb) sb.addEventListener('click', function () { showPane('mine'); });
+    var s3 = $('show3dBtn'); if (s3) s3.addEventListener('click', function () { setShow3d(!show3dEnabled()); });
+    var rl = $('resetLayoutBtn');
+    if (rl) rl.addEventListener('click', function () {
+      try { L.removeItem(LS.layout); } catch (e) {}
+      homeLayout = loadHomeLayout(); applyHomeLayout(); toast('已恢复首页默认布局');
+    });
     $('carNameBtn').addEventListener('click', function (e) { e.stopPropagation(); toggleCarMenu(); });
     document.addEventListener('click', function (e) {
       var m = $('carMenu');
@@ -1641,6 +1922,8 @@
   /* ---------- 启动 ---------- */
   function init() {
     bind();
+    applyHomeLayout();
+    applyShow3d();
     applyTheme();
     watchSystemTheme();
     applyWallpaper();

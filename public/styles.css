@@ -65,7 +65,7 @@ button { font-family: inherit; }
 #app { padding-bottom: calc(var(--sab) + 96px); }
 
 /* ---------- 3D 舞台 ---------- */
-.stage { position: relative; height: 33vh; min-height: 220px; margin: 6px -18px 0; will-change: transform; }
+.stage { position: relative; height: 33vh; min-height: 220px; margin: 4px -18px 0; will-change: transform; }
 .stage canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 .stage-fallback {
   position: absolute; inset: 0; display: grid; place-items: center;
@@ -338,27 +338,27 @@ button { font-family: inherit; }
 .nb-menu button:active { background: rgba(255, 255, 255, .08); }
 .nb-menu button.on { color: var(--ontxt); }
 .nb-menu button small { color: var(--txt-3); font-size: 11px; }
-.nb-hero { margin-top: 8px; }
+.nb-hero { margin-top: 6px; }
 .nb-numrow { display: flex; align-items: flex-start; justify-content: space-between; }
-.nb-num { display: flex; align-items: baseline; gap: 2px; background: none; border: 0; color: var(--txt); font-size: 54px; font-weight: 700; letter-spacing: -.02em; line-height: 1; cursor: pointer; padding: 0; font-variant-numeric: tabular-nums; }
+.nb-num { display: flex; align-items: baseline; gap: 2px; background: none; border: 0; color: var(--txt); font-size: 58px; font-weight: 700; letter-spacing: -.02em; line-height: 1; cursor: pointer; padding: 0; font-variant-numeric: tabular-nums; }
 .nb-num small { font-size: 18px; font-weight: 400; color: var(--txt-2); margin-left: 2px; }
 .nb-arrow { font-size: 22px; font-weight: 400; color: var(--txt-3); margin-left: 4px; }
 .nb-sig { display: flex; align-items: center; gap: 9px; margin-top: 14px; }
 .nb-bars { width: 22px; height: 22px; color: var(--txt-2); }
 .nb-bt { width: 32px; height: 32px; border-radius: 50%; background: var(--card); border: 1px solid var(--card-b); display: grid; place-items: center; color: var(--txt-2); }
 .nb-bt svg { width: 15px; height: 15px; }
-.nb-bar { position: relative; margin-top: 11px; height: 4px; border-radius: 4px; background: var(--card-b); overflow: hidden; }
-.nb-bar i { display: block; position: relative; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); overflow: hidden; transition: width .6s ease; }
-.nb-wave { position: absolute; top: 0; left: 0; height: 100%; width: 240px; animation: waveMove 3s linear infinite; }
-.nb-wave path { fill: rgba(255, 255, 255, .4); }
-@keyframes waveMove { to { transform: translateX(-120px); } }
-.nb-range { margin-top: 9px; font-size: 13px; color: var(--txt-2); font-variant-numeric: tabular-nums; }
+/* 油量进度条（iOS 27 Liquid Glass 的 UIProgressView 样式）：4pt 高全胶囊圆角，
+   轨道是半透明玻璃（15% 白 + 内侧高光 rim），填充是纯色系统蓝 tint、带 4pt 柔光，
+   宽度变化走弹簧曲线；不要波浪动画。点大数字切换 % ⇄ L 与宽度随油量变化的逻辑不变。 */
+.nb-bar { position: relative; margin-top: 10px; height: 4px; border-radius: 4px; background: var(--card-b); overflow: hidden; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); }
+.nb-bar i { display: block; position: relative; height: 100%; border-radius: 4px; background: var(--accent-2); box-shadow: 0 0 6px rgba(91, 139, 255, .45); transition: width .6s cubic-bezier(.22, 1, .36, 1); }
+.nb-range { margin-top: 8px; font-size: 13px; color: var(--txt-2); font-variant-numeric: tabular-nums; }
 /* 壁纸上的裸文字（无卡片打底）：柔和阴影托底，保证亮色照片上可读；不是装饰发光 */
 .nb-car, .nb-num, .nb-range, .stage .hint, .stage-fallback { text-shadow: 0 1px 3px rgba(0, 0, 0, .85), 0 0 10px rgba(0, 0, 0, .45); }
 .lt .nb-car, .lt .nb-num, .lt .nb-range, .lt .stage .hint, .lt .stage-fallback { text-shadow: 0 1px 3px rgba(255, 255, 255, .9), 0 0 10px rgba(255, 255, 255, .5); }
 .wm { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 0; font-size: 58px; font-weight: 800; letter-spacing: .1em; color: rgba(255, 255, 255, .05); white-space: nowrap; pointer-events: none; }
 .nb-card {
-  margin-top: 12px; background: var(--card); border: 1px solid var(--card-b); border-radius: 28px; padding: 14px 12px;
+  margin-top: 10px; background: var(--card); border: 1px solid var(--card-b); border-radius: 28px; padding: 12px;
   backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 6px 22px rgba(0, 0, 0, .2);
 }
@@ -374,8 +374,8 @@ button { font-family: inherit; }
 .nb-knob:active { filter: brightness(1.2); cursor: grabbing; }
 .nb-slide-label { font-size: 12px; color: var(--txt-2); white-space: nowrap; }
 .nb-div { height: 1px; background: var(--card-b); margin: 13px 6px; }
-.nb-mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 12px; }
-.nb-m { background: var(--card); border: 1px solid var(--card-b); border-radius: 20px; padding: 13px 13px 11px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 3px 12px rgba(0, 0, 0, .14); }
+.nb-mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.nb-m { background: var(--card); border: 1px solid var(--card-b); border-radius: 20px; padding: 12px 12px 10px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 3px 12px rgba(0, 0, 0, .14); }
 .nb-mv { font-size: 24px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nb-mv small { font-size: 11px; font-weight: 400; color: var(--txt-3); margin-left: 2px; }
 .nb-mk { font-size: 11.5px; color: var(--txt-3); margin-top: 5px; }
@@ -383,8 +383,8 @@ button { font-family: inherit; }
 .nb-m.bad .nb-mv { color: var(--bad); }
 .lt .nb-m.ok .nb-mv { color: var(--oktxt); }
 .lt .nb-m.bad .nb-mv { color: var(--badtxt); }
-.nb-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 12px; }
-.nb-loc, .nb-trip { position: relative; overflow: hidden; border-radius: 24px; padding: 12px; min-height: 122px; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 3px 12px rgba(0, 0, 0, .14); }
+.nb-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.nb-loc, .nb-trip { position: relative; overflow: hidden; border-radius: 24px; padding: 12px; min-height: 118px; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 3px 12px rgba(0, 0, 0, .14); }
 .nb-loc { background: var(--card); border: 1px solid var(--card-b); }
 .nb-loc-map { height: 62px; border-radius: 16px; position: relative; background: var(--card); background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 22px 22px; overflow: hidden; }
 .nb-pin { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; box-shadow: 0 4px 12px rgba(36, 86, 230, .5); }
@@ -426,6 +426,17 @@ button { font-family: inherit; }
 .nb-act, .nb-loc, .nb-trip, .mini-btn, .cf-btn, .nb-msg, .nb-car, #tabbar button, .ctl-sq, .ctl-tab, .nb-num, .nb-menu button, .donate-amts button { transition: transform .42s cubic-bezier(.22, 1, .36, 1), background .18s ease, border-color .18s ease, box-shadow .18s ease, opacity .18s ease; }
 .nb-act:active, .nb-loc:active, .nb-trip:active, .mini-btn:active, .cf-btn:active, .nb-msg:active, .nb-car:active, #tabbar button:active, .ctl-sq:active, .ctl-tab:active, .nb-num:active, .donate-amts button:active { transform: scale(.96); transition-duration: .11s; }
 .ctl-sq:focus-visible, .mini-btn:focus-visible, .cf-btn:focus-visible, .nb-act:focus-visible, .nb-msg:focus-visible { outline: 2px solid #557B79; outline-offset: 2px; }
+/* ---------- 首页编辑模式（1.0.8）：顶栏编辑按钮 + 块右上角 ×/↑/↓ + 底部添加栏 ---------- */
+.nb-tools { display: flex; align-items: center; gap: 8px; }
+.nb-msg.on { color: var(--ontxt); border-color: rgba(91, 139, 255, .55); background: rgba(36, 86, 230, .22); }
+.nb-act, .nb-slide, .nb-m { position: relative; }
+.ed-ctl { position: absolute; top: 4px; right: 4px; z-index: 5; display: none; gap: 4px; }
+.editing .ed-ctl { display: flex; }
+.ed-btn { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--pill); border: 1px solid var(--card-b); color: var(--txt-2); font-size: 12px; line-height: 1; cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.add-bar { margin-top: 12px; background: var(--card); border: 1px solid var(--card-b); border-radius: 20px; padding: 12px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.add-hd { font-size: 12px; font-weight: 600; color: var(--txt-2); padding: 0 2px 8px; }
+.add-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.add-item { padding: 7px 13px; border-radius: 999px; background: var(--card); border: 1px solid var(--card-b); color: var(--txt); font-size: 12px; cursor: pointer; }
 /* ---------- 捐赠 ---------- */
 .donate { background: var(--card); border: 1px solid var(--card-b); border-radius: 24px; padding: 16px; margin-top: 6px; box-shadow: var(--sh); }
 .donate-note { font-size: 12.5px; color: var(--txt-2); line-height: 1.7; }
