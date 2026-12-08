@@ -173,11 +173,6 @@ def build_payload():
     html = html.replace("src='viewer3d.js'", "src='https://wwd.yxmama.com/viewer3d.js'")
     if "viewer3d.js" in html.replace("https://wwd.yxmama.com/viewer3d.js", ""):
         raise SystemExit("viewer3d.js rewrite failed: relative src remains in deployed index.html")
-    # 启动页 logo 同理：部署前先把 public/app-icon.png 传到下载服务器，部署副本改写成绝对地址
-    html = html.replace('src="app-icon.png"', 'src="https://wwd.yxmama.com/app-icon.png"')
-    html = html.replace("src='app-icon.png'", "src='https://wwd.yxmama.com/app-icon.png'")
-    if "app-icon.png" in html.replace("https://wwd.yxmama.com/app-icon.png", ""):
-        raise SystemExit("app-icon.png rewrite failed: relative src remains in deployed index.html")
     files = [
         {"file": "public/index.html", "data": html, "encoding": "utf-8"},
         {"file": "public/styles.css", "data": minify_text("public/styles.css", read_text(f"{APP_DIR}/public/styles.css")), "encoding": "utf-8"},

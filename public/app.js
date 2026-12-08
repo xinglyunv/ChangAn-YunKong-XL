@@ -1801,12 +1801,6 @@
       renderOil(true);
     });
     $('refreshBtn').addEventListener('click', function () { var b = $('refreshBtn'); b.disabled = true; refreshStatus(true); loadLocation(false); loadTrips(); setTimeout(function () { b.disabled = false; }, 1500); });
-    // 启动页：右上跳过、点任意处跳过、点广告只跳链接
-    var sk = $('splashSkip'); if (sk) sk.addEventListener('click', function (e) { e.stopPropagation(); spEnd(); });
-    var sp = $('splash');
-    if (sp) sp.addEventListener('click', function (e) { if (e.target && e.target.id === 'splashAdImg') return; spEnd(); });
-    var sa = $('splashAdImg');
-    if (sa) sa.addEventListener('click', function (e) { e.stopPropagation(); if (spLink) window.open(spLink, '_blank'); });
     var eb = $('editHomeBtn'); if (eb) eb.addEventListener('click', function () { setHomeEditing(!homeEditing); });
     var sr = $('settingsRow'); if (sr) sr.addEventListener('click', function () { showPane('settings'); });
     var sb = $('settingsBackBtn'); if (sb) sb.addEventListener('click', function () { showPane('mine'); });
@@ -1951,53 +1945,9 @@
   var splash = 1;
   function endSplash() { splash = 0; hide($('busyOverlay')); }
   function splashFail() { var b = $('busyOverlay'); show(b); b.textContent = '重试'; b.onclick = function () { location.reload(); }; }
-  /* ---------- 启动页：logo 缩放淡入、标题淡入；倒计时跳过、点任意处跳过；底部广告位 ----------
-     时长与开关走管理后台 /admin/api/splash（默认开、3 秒）；拉取失败用默认，不阻塞启动。
-     倒计时在拉取到配置（或 600ms 超时）后开始；点广告只跳链接，不跳过启动页。 */
-  var spT = null, spLeft = 0, spDone = false, spLink = '';
-  function spEnd() {
-    if (spDone) return; spDone = true;
-    if (spT) { clearInterval(spT); spT = null; }
-    var s = $('splash'); if (s) s.classList.add('hidden');
-  }
-  function spStart(total) {
-    if (spDone) return;
-    var s = $('splash'); if (!s) { spDone = true; return; }
-    s.classList.remove('hidden');
-    spLeft = total;
-    var b = $('splashSkip');
-    if (b) b.textContent = '跳过 ' + spLeft + ' s';
-    if (spT) clearInterval(spT);
-    spT = setInterval(function () {
-      spLeft--;
-      if (spLeft <= 0) { spEnd(); return; }
-      if (b) b.textContent = '跳过 ' + spLeft + ' s';
-    }, 1000);
-  }
-  async function spBoot() {
-    var cfg = null;
-    try {
-      cfg = await Promise.race([fnAdmin('splash'), new Promise(function (r) { setTimeout(function () { r(null); }, 600); })]);
-    } catch (e) {}
-    if (spDone) return;
-    if (cfg && cfg.enabled === false) { spEnd(); return; }
-    var total = (cfg && cfg.duration | 0) || 3;
-    if (total < 1) total = 1; if (total > 10) total = 10;
-    var ad = cfg && cfg.ad;
-    if (ad && ad.image) {
-      var box = $('splashAd'), img = $('splashAdImg');
-      if (box && img) {
-        img.src = ad.image; spLink = ad.link || '';
-        img.onerror = function () { box.classList.add('hidden'); };
-        box.classList.remove('hidden');
-      }
-    }
-    spStart(total);
-  }
   /* ---------- 启动 ---------- */
   function init() {
     bind();
-    spBoot();
     applyHomeLayout();
     applyShow3d();
     applyTheme();
