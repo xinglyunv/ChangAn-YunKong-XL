@@ -8,7 +8,7 @@
   var L=localStorage,M=Math;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '2.1.0';
+  var VERSION = '2.1.1';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -160,6 +160,10 @@
   function HK(n) { var f = window.CA209; return f ? f[n] : undefined; }
 
   /* ---------- 同源 API ---------- */
+  // 直连超时兜底（2.1.1）：原生 CapacitorHttp 在真机上可能永远不返回，await 会卡死界面
+  //（登录页点了“获取验证码”没反应就是这么来的：按钮 disabled、没 toast、没倒计时）。
+  // 超时由 changan-direct.js 的 httpRaw 兜底（15 秒，见该文件），直连网络层失败时
+  // 这里改走 /api/changan 代理；代理 15 秒没回也中断，调用方 toast 后按钮恢复可点。
   async function cc(action, extra, opts) {
     opts = opts || {};
     // 2.0.9 拦截：空调/控车指令经 features209.js 包一层（温度与通道注入、操作记录轮询、诊断日志、语音）。
@@ -168,13 +172,15 @@
       var wk = HK('wrapCall');
       if (wk) { var wr = await wk(action, extra, opts); if (wr !== undefined) return wr; }
     }
-    if (window.ChanganDirect) { var C = window.ChanganDirect; var d = await C(action, extra); applyNewTokens(d); if (d.relogin) sessionExpired(); return d; }
+    // 直连明确成功、或服务端给了明确业务错误（ok:false 且无 net 标记）时直接返回；
+    // d 为空或 d.net（直连网络层失败：超时/断网）时改走下面代理重试。
+    if (window.ChanganDirect) { var C = window.ChanganDirect; var d = await C(action, extra); if (d && !d.net) { applyNewTokens(d); if (d.relogin) sessionExpired(); return d; } }
     var body = Object.assign({ action: action }, extra || {});
     if (S.token) body.token = S.token;
     if (S.refreshToken && action !== 'sendCode' && action !== 'login') body.refreshToken = S.refreshToken;
     var res;
     try {
-      var r = await fetch(apiUrl('/api/changan'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      var r = await fetch(apiUrl('/api/changan'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(15e3) : undefined });
       res = await r.json();
     } catch (e) { throw new Error('网络请求失败'); }
     applyNewTokens(res);

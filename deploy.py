@@ -193,6 +193,13 @@ def build_payload():
     html = html.replace("src='app-icon.png'", "src='https://wwd.yxmama.com/app-icon.png'")
     if "app-icon.png" in html.replace("https://wwd.yxmama.com/app-icon.png", ""):
         raise SystemExit("app-icon.png rewrite failed: relative src remains in deployed index.html")
+    # changan-direct.js 是原生专用的直连模块，H5 部署包里根本没有这个文件：
+    # 留着标签每次打开 H5 都会 404（Vercel 回 "The page could not be found"，
+    # 疑似部署版 SyntaxError: Unexpected identifier 'page' 的来源），还白白多一次请求。
+    # 只在部署副本里去掉，仓库 index.html 里的标签不动，原生 cap sync 仍读本地文件。
+    html = re.sub(r"<script\s+src=['\"]changan-direct\.js['\"]\s*>\s*</script>", "", html)
+    if "changan-direct.js" in html:
+        raise SystemExit("changan-direct.js strip failed: tag remains in deployed index.html")
     files = [
         {"file": "public/index.html", "data": html, "encoding": "utf-8"},
         {"file": "public/styles.css", "data": minify_text("public/styles.css", read_text(f"{APP_DIR}/public/styles.css")), "encoding": "utf-8"},

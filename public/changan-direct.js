@@ -39,22 +39,36 @@
   function form(obj) { return new URLSearchParams(obj).toString(); }
   function parseJson(text) { try { return JSON.parse(text); } catch (e) { return { code: -1, msg: '非 JSON 响应', raw: String(text).slice(0, 500) }; } }
 
-  /* ---------- HTTP：优先 CapacitorHttp 原生请求（无 CORS），不可用时用 fetch ---------- */
+  /* ---------- HTTP：优先 CapacitorHttp 原生请求（无 CORS），不可用时用 fetch ----------
+     超时保护：CapacitorHttp 在真机上可能永远不返回（登录页“获取验证码”点了没反应
+     就是这么卡死的），15 秒没回就当失败，让上层改走代理或报错，绝不无限等。 */
+  var HTTP_TIMEOUT = 15000;
+  function withTimeout(p, ms) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var t = setTimeout(function () { if (!done) { done = true; reject(new Error('请求超时')); } }, ms);
+      p.then(function (v) { if (!done) { done = true; clearTimeout(t); resolve(v); } },
+             function (e) { if (!done) { done = true; clearTimeout(t); reject(e); } });
+    });
+  }
   function httpRaw(url, opts) {
     opts = opts || {};
     var H = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorHttp;
     if (H && H.request) {
       var o = { url: url, method: opts.method || 'GET', headers: opts.headers || {}, responseType: 'text' };
       if (opts.body !== undefined) o.data = opts.body;
-      return H.request(o).then(function (r) {
+      return withTimeout(H.request(o), HTTP_TIMEOUT).then(function (r) {
         if (!r.status) throw new Error('网络请求失败');
         var t = (typeof r.data === 'string') ? r.data : JSON.stringify(r.data == null ? '' : r.data);
         return { status: r.status, text: t };
       });
     }
-    return fetch(url, { method: opts.method || 'GET', headers: opts.headers || {}, body: opts.body }).then(function (r) {
+    var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { try { ctl.abort(); } catch (e) {} }, HTTP_TIMEOUT) : null;
+    return fetch(url, { method: opts.method || 'GET', headers: opts.headers || {}, body: opts.body, signal: ctl ? ctl.signal : undefined }).then(function (r) {
+      if (timer) clearTimeout(timer);
       return r.text().then(function (t) { return { status: r.status, text: t }; });
-    });
+    }, function (e) { if (timer) clearTimeout(timer); throw e; });
   }
   function mergeHeaders(extra) {
     var h = {};
