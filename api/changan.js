@@ -270,7 +270,7 @@ module.exports = async (req, res) => {
       case 'control': {
         // 控车 v3：cmd ∈ LockDoor/UnLockDoor/OpenWindow/CloseWindow/WindowSlit/
         // SkyWindowLiftUp/OpenDormer/CloseDormer/RemoteSearchCar/OpenEngine/CloseEngine/FlashLight
-        const allowed = ['LockDoor', 'UnLockDoor', 'OpenWindow', 'CloseWindow', 'WindowSlit', 'SkyWindowLiftUp', 'OpenDormer', 'CloseDormer', 'RemoteSearchCar', 'OpenEngine', 'CloseEngine', 'FlashLight'];
+        const allowed = ['LockDoor', 'UnLockDoor', 'OpenWindow', 'CloseWindow', 'WindowSlit', 'SkyWindowLiftUp', 'OpenDormer', 'CloseDormer', 'RemoteSearchCar', 'OpenEngine', 'CloseEngine', 'FlashLight', 'photograph'];
         if (!allowed.includes(body.cmd)) return fail(res, '不支持的指令');
         if (!body.carId) return fail(res, '未绑定车辆，请先登录');
         if (!/^\d{4,8}$/.test(body.pin || '')) return fail(res, '请先输入车辆 PIN 码');

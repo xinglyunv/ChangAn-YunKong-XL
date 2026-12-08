@@ -1,4 +1,4 @@
-/* 长安远程 2.0.9 功能模块 —— A/B/C/布局四批共 20 项。
+/* 长安远程 2.1.0 功能模块 —— A/B/C/布局四批共 20 项。
    外链文件：部署时 deploy.py 把 index.html 里的相对引用改写成
    https://wwd.yxmama.com/features209.js（与 viewer3d.js 同一模式），
    不占 131072 字节的部署包体；原生 IPA 经 cap sync 读本地文件。
@@ -62,18 +62,17 @@
     var css = [
       '.data-chip{font-size:11px;color:var(--t2);padding:5px 10px;border-radius:100px;background:var(--cd);border:1px solid var(--cb);cursor:pointer;white-space:nowrap;max-width:112px;overflow:hidden;text-overflow:ellipsis;flex:none}',
       '.nb-range{cursor:pointer}',
-      '.nb-quick{margin-top:10px;background:var(--cd);border:1px solid var(--cb);border-radius:28px;padding:18px 16px 16px;position:relative;backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 22px rgba(0,0,0,.2)}',
-      '.nb-q-temp{font-size:17px;font-weight:700}',
-      '.nb-q-btns{display:flex;justify-content:space-evenly;margin-top:18px}',
-      '.nb-q-pow{width:76px;height:76px;border-radius:50%;background:var(--cd);border:1px solid var(--cb);color:var(--tx);display:grid;place-items:center;cursor:pointer}',
-      '.nb-q-pow svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}',
+      '.nb-quick{margin-top:10px;background:var(--cd);border:1px solid var(--cb);border-radius:24px;padding:10px 14px;position:relative;backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 3px 12px rgba(0,0,0,.14)}',
+      '.nb-q-row1{display:flex;align-items:center;justify-content:space-between;gap:10px}',
+      '.nb-q-temp{font-size:15px;font-weight:600}',
+      '.nb-q-btns{display:flex;gap:8px;flex:none}',
+      '.nb-q-pow{width:40px;height:40px;border-radius:50%;background:var(--cd);border:1px solid var(--cb);color:var(--tx);display:grid;place-items:center;cursor:pointer}',
+      '.nb-q-pow svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}',
       '.nb-q-pow.on{background:rgba(36,86,230,.22);border-color:rgba(36,86,230,.5)}',
-      '.nb-q-bar{display:flex;align-items:center;justify-content:space-between;margin-top:18px;background:var(--cd);border:1px solid var(--cb);border-radius:999px;padding:4px 8px}',
-      '.nb-q-bar button{width:44px;height:44px;border-radius:50%;background:none;border:0;color:var(--tx);font-size:26px;cursor:pointer}',
-      '.nb-q-set{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}',
-      '.nb-oprec{grid-column:1/-1;position:relative;overflow:hidden;border-radius:24px;padding:12px;min-height:64px;cursor:pointer;background:var(--cd);border:1px solid var(--cb);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 3px 12px rgba(0,0,0,.14)}',
-      '.nb-oprec-hd{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;color:var(--t2)}',
-      '.nb-oprec-latest{font-size:13px;font-weight:600;margin-top:6px}',
+      '.nb-q-div{height:1px;background:var(--cb);margin:10px 0 8px}',
+      '.nb-q-bar{display:flex;align-items:center;justify-content:space-between;background:var(--cd);border:1px solid var(--cb);border-radius:999px;padding:2px 6px}',
+      '.nb-q-bar button{width:36px;height:36px;border-radius:50%;background:none;border:0;color:var(--tx);font-size:22px;cursor:pointer}',
+      '.nb-q-set{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}',
       '.nb-pano{margin-top:10px;background:var(--cd);border:1px solid var(--cb);border-radius:24px;padding:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 3px 12px rgba(0,0,0,.14)}',
       '.nb-pano-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:600;cursor:pointer}',
       '.nb-pano-time{font-size:11px;color:var(--t3);font-weight:400}',
@@ -136,7 +135,75 @@
       '.dash-info b{display:block;font-size:12.5px;word-break:break-all}',
       '.dash-info span{font-size:11px;color:var(--t3)}',
       '.dash-more{margin-top:4px;display:none}',
-      '.dash-more.show{display:block}'
+      '.dash-more.show{display:block}',
+      '.tab-cap{position:absolute;top:6px;height:calc(100% - 12px);border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4);box-shadow:inset 0 1px 0 rgba(255,255,255,.22);pointer-events:none;z-index:0}',
+      '.lt .tab-cap{background:rgba(255,255,255,.6);border-color:rgba(0,0,0,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.75)}',
+      '#tabbar button{position:relative;z-index:1}',
+      '[data-pane="status"]{position:relative}',
+      '.nb-compact{font-size:12px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw;opacity:0;transition:opacity .2s ease;flex:none}',
+      '#fuelHero{transform-origin:top center;will-change:transform,opacity;position:relative}',
+      '.sk-wrap{position:absolute;top:0;left:0;right:0;z-index:5;pointer-events:none;transition:opacity .3s ease}',
+      '.sk{position:relative;overflow:hidden;background:var(--cd);border:1px solid var(--cb);border-radius:24px}',
+      '.sk::after{content:"";position:absolute;top:0;bottom:0;width:45%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.2),transparent);animation:sksw 1.2s linear infinite}',
+      '.lt .sk::after{background:linear-gradient(90deg,transparent,rgba(0,0,0,.07),transparent)}',
+      '@keyframes sksw{from{transform:translateX(-130%)}to{transform:translateX(300%)}}',
+      '.sk i{display:block;background:var(--cb);border-radius:8px}',
+      '.sk-hero{height:132px;padding:16px;margin-top:6px}',
+      '#loginPage{padding-top:9vh}',
+      '#loginPage .sp-logo{display:block;margin:0 auto}',
+      '#loginPage .sp-name,#loginPage .sp-sub{text-align:center}',
+      '#loginPage form{margin-top:30px}',
+      '#loginPage .field{background:var(--sheet);border-color:transparent}',
+      '#loginPage .field:focus-within{border-color:var(--a2)}',
+      '#loginPage .btn{margin-top:20px;border-radius:100px;background:var(--tx);color:var(--b);box-shadow:none}',
+      '.field.fl{position:relative}',
+      '.field.fl label{position:absolute;left:15px;top:50%;transform:translateY(-50%);font-size:15px;color:var(--t3);pointer-events:none;transition:all .18s ease;background:var(--sheet);padding:0 4px;border-radius:4px}',
+      '.field.fl input:focus+label,.field.fl input:not(:placeholder-shown)+label{top:0;font-size:11px;color:var(--a2)}',
+      '.field.err{border-color:var(--bad);animation:shk .4s ease}',
+      '@keyframes shk{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}',
+      '.ferr{display:none;font-size:12px;color:var(--bad);margin:6px 2px 0}',
+      '.ferr.show{display:block}',
+      '.code-cap{display:flex;justify-content:space-between;align-items:baseline;margin:18px 2px 8px}',
+      '.code-cap span{font-size:12px;color:var(--t2)}',
+      '.code-cap .mini{font-size:13px;color:var(--a2);padding:2px 0;background:none;border:0;cursor:pointer;white-space:nowrap}',
+      '.code-cap .mini[disabled]{opacity:.5}',
+      '.code6{display:flex;gap:8px}',
+      '.code6 input{flex:1;min-width:0;height:52px;text-align:center;font-size:20px;font-weight:700;background:var(--sheet);border:1px solid transparent;border-radius:14px;color:var(--tx);outline:0;font-family:inherit;padding:0;transition:border-color .18s ease}',
+      '.code6 input:focus{border-color:var(--a2)}',
+      '.code6.err{animation:shk .4s ease}',
+      '.code6.err input{border-color:var(--bad)}',
+      '#panoShoot{margin-left:8px}',
+      '.feat-card{background:var(--cd);border:1px solid var(--cb);border-radius:24px;padding:14px;margin-top:10px;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 3px 12px rgba(0,0,0,.14)}',
+      '.feat-hd{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:700}',
+      '.feat-hd span:last-child{color:var(--t3);font-weight:400}',
+      '.feat-sub{font-size:12px;color:var(--t2);margin-top:8px;line-height:1.6}',
+      '.feat-sub b{color:var(--tx)}',
+      '.feat-thumb{width:100%;height:120px;object-fit:cover;border-radius:14px;margin-top:10px;display:block;background:var(--cd)}',
+      '.feat-sec{font-size:12px;color:var(--t3);margin:20px 2px 8px}',
+      '.feat-row{display:flex;align-items:center;gap:12px;background:var(--cd);border:1px solid var(--cb);border-radius:15px;padding:12px 14px;margin-bottom:8px;cursor:pointer}',
+      '.feat-ico{width:34px;height:34px;flex:none;display:grid;place-items:center;color:var(--t2)}',
+      '.feat-ico svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}',
+      '.feat-txt{flex:1;min-width:0}',
+      '.feat-txt b{display:block;font-size:13.5px;font-weight:600}',
+      '.feat-txt span{display:block;font-size:11.5px;color:var(--t3);margin-top:3px}',
+      '.feat-go{color:var(--t3);font-size:17px;flex:none}',
+      '.feat-2{display:flex;gap:8px;margin-top:10px}',
+      '.feat-2 .feat-rec{flex:1;min-width:0;background:var(--cd);border:1px solid var(--cb);border-radius:12px;padding:8px 10px;font-size:12px;line-height:1.5}',
+      '.feat-2 .feat-rec b{display:block;font-size:12.5px}',
+      '.feat-2 .feat-rec span{color:var(--t3);font-size:11px}',
+      '.raw-cn{color:var(--tx)}',
+      '.raw-en{color:var(--t3);font-size:11px;margin-left:6px}',
+      '.sheet-scrim{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .25s ease}',
+      '.sheet-scrim.show{opacity:1;pointer-events:auto}',
+      '.sheet{position:fixed;left:50%;bottom:0;z-index:91;width:min(480px,100vw);height:92vh;height:92dvh;background:var(--panel);border:1px solid var(--cb);border-bottom:0;border-radius:24px 24px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.4);display:flex;flex-direction:column;will-change:transform;transform:translate(-50%,100%)}',
+      '.sheet-grip{padding:10px 0 4px;cursor:grab;flex:none;display:grid;place-items:center;touch-action:none}',
+      '.sheet-grip i{width:40px;height:5px;border-radius:99px;background:var(--cb)}',
+      '.sheet-hd{display:flex;align-items:center;justify-content:space-between;padding:6px 18px 10px;flex:none;touch-action:none}',
+      '.sheet-hd b{font-size:16px}',
+      '.sheet-x{width:30px;height:30px;border-radius:50%;border:1px solid var(--cb);background:var(--cd);color:var(--t2);font-size:15px;cursor:pointer}',
+      '.sheet-body{flex:1;overflow-y:auto;padding:0 18px 24px;-webkit-overflow-scrolling:touch;touch-action:pan-y}',
+      '.sheet-body .pano-grid{margin-top:0}',
+      '#toast lord-icon{width:20px;height:20px;flex:none;vertical-align:-4px;margin-right:6px}'
     ];
     var st = document.createElement('style');
     st.textContent = css.join('\n');
@@ -240,11 +307,16 @@
     var d = normData(flat);
     setText('dataTimeChip', fmtTimeMs(parseTime(d.time)));
     setText('qTemp', isNaN(d.tempIn) ? '--' : String(d.tempIn));
+    var cpt = $('nbCompact');
+    if (cpt) { var nm = ($('carName') || {}).textContent || ''; var pc = pickFuel(d); cpt.textContent = nm + (isNaN(pc) ? '' : ' · 油量 ' + Math.round(pc) + '%'); }
     if (!LSget('changan_ac_temp')) {
       var at = numVal(getField(flat, ['actemp', 'airtemperature', 'acsettemp', 'settemp']));
       if (!isNaN(at) && at >= 18 && at <= 32) { LSset('changan_ac_temp', String(Math.round(at))); paintAcTemp(); }
     }
     paintQuickPow();
+    paintFeatAc();
+    paintFeatRaw(flat);
+    skHide();
   }
 
   /* ---------- 语音播报 C3 + 空调诊断日志 B3 ---------- */
@@ -266,7 +338,7 @@
   }
 
   /* ---------- 指令拦截与操作记录轮询：B7 ---------- */
-  var CMD_LABEL = { LockDoor: '锁车', UnLockDoor: '解锁', OpenWindow: '开窗', CloseWindow: '关窗', WindowSlit: '留缝', SkyWindowLiftUp: '天窗翘起', OpenDormer: '开天窗', CloseDormer: '关天窗', RemoteSearchCar: '寻车', OpenEngine: '启动', CloseEngine: '熄火', FlashLight: '闪灯', openAir: '开空调', closeAir: '关空调' };
+  var CMD_LABEL = { LockDoor: '锁车', UnLockDoor: '解锁', OpenWindow: '开窗', CloseWindow: '关窗', WindowSlit: '留缝', SkyWindowLiftUp: '天窗翘起', OpenDormer: '开天窗', CloseDormer: '关天窗', RemoteSearchCar: '寻车', OpenEngine: '启动', CloseEngine: '熄火', FlashLight: '闪灯', openAir: '开空调', closeAir: '关空调', photograph: '车外拍照' };
   var REC_PENDING = /^(initialized|runing|running|sending|executing|pending|init|processing|waiting)$/i;
   var REC_CN = { RunFailure: '车端执行失败', Timeout: '车端超时未响应', Offline: '车辆离线', Failed: '车端执行失败' };
   function normCmd(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, ''); }
@@ -363,8 +435,8 @@
   /* ---------- 空调 UI：B1 温度加减 / B2 通道切换 / B3 诊断 ---------- */
   function acTemp() { var t = parseInt(LSget('changan_ac_temp') || '24', 10); return (t >= 18 && t <= 32) ? t : 24; }
   function acChannel() { return LSget('changan_ac_channel') === 'official' ? 'official' : 'open'; }
-  function paintAcTemp() { setText('acTemp', String(acTemp())); setText('airSetTemp', String(acTemp())); setText('qTempSet', String(acTemp())); }
-  function paintQuickPow() { var on = $('qAcOn'), off = $('qAcOff'); if (on) on.classList.toggle('on', !!CA.st.airOn); if (off) off.classList.toggle('on', !CA.st.airOn); }
+  function paintAcTemp() { setText('acTemp', String(acTemp())); setText('airSetTemp', String(acTemp())); setText('qTempSet', String(acTemp())); setText('shAcTemp', String(acTemp())); paintFeatAc(); }
+  function paintQuickPow() { var on = $('qAcOn'), off = $('qAcOff'); if (on) on.classList.toggle('on', !!CA.st.airOn); if (off) off.classList.toggle('on', !CA.st.airOn); var son = $('shAcOn'), soff = $('shAcOff'); if (son) son.classList.toggle('on', !!CA.st.airOn); if (soff) soff.classList.toggle('on', !CA.st.airOn); paintFeatAc(); }
   var tempTimer = null;
   function stepTemp(d) {
     var t = acTemp() + d;
@@ -386,10 +458,12 @@
   }
   function setAcChannel(ch) { LSset('changan_ac_channel', ch === 'official' ? 'official' : 'open'); paintChannel(); }
   function paintChannel() {
-    var seg = $('acChSeg'); if (!seg) return;
     var ch = acChannel();
-    var btns = seg.querySelectorAll('button');
-    for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-ch') === ch);
+    ['acChSeg', 'shAcChSeg'].forEach(function (id) {
+      var seg = $(id); if (!seg) return;
+      var btns = seg.querySelectorAll('button');
+      for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-ch') === ch);
+    });
   }
   function setAcHint(msg) {
     var el = $('acHint'); if (!el) return;
@@ -468,7 +542,7 @@
     var grid = $('panoGrid');
     if (grid) {
       grid.innerHTML = '';
-      if (!list.length) { grid.innerHTML = '<div class="pano-empty">没有读到照片。车端上传到云后这里才会出现。</div>'; }
+      if (!list.length) { grid.innerHTML = '<div class="pano-empty">没有读到照片。点「车外拍照」现拍一张，拍完这里就能看到。</div>'; }
       list.forEach(function (it) {
         var cell = document.createElement('div'); cell.className = 'pano-cell';
         var img = document.createElement('img'); img.src = it.url; img.alt = '';
@@ -492,6 +566,8 @@
     }
     var ht = $('panoHomeTime');
     if (ht) ht.textContent = list.length ? ('最新 ' + fmtTimeMs(parseTime(list[0].time))) : '';
+    paintFeatPano();
+    renderSheetPano();
   }
   function openPanoLb(url) {
     var lb = $('panoLb'); if (!lb) return;
@@ -552,9 +628,9 @@
       if (box) box.innerHTML = '<p class="muted">' + esc(e.message || '读取失败') + '</p>';
     }
   }
-  function renderOprec() {
-    var box = $('oprecList'); if (!box) return;
-    var list = oprecCache.filter(function (r) { return oprecFilter === 'all' || oprecCat(r) === oprecFilter; });
+  function renderOprecInto(box, filter) {
+    if (!box) return;
+    var list = oprecCache.filter(function (r) { return filter === 'all' || oprecCat(r) === filter; });
     box.innerHTML = '';
     if (!list.length) { box.innerHTML = '<p class="muted">' + (oprecCache.length ? '该分类下暂无记录' : '暂无操作记录') + '</p>'; return; }
     list.slice(0, 20).forEach(function (r) {
@@ -568,12 +644,8 @@
       box.appendChild(div);
     });
   }
-  function updateOprecCard() {
-    var el = $('oprecLatest'); if (!el) return;
-    if (!oprecCache.length) { el.textContent = '暂无操作记录'; return; }
-    var r = oprecCache[0];
-    el.textContent = '最近：' + oprecLabel(r) + ' · ' + oprecResult(r) + ' · ' + fmtTimeMs(recTime(r));
-  }
+  function renderOprec() { renderOprecInto($('oprecList'), oprecFilter); renderOprecInto($('shOprecList'), shOprecFilter); }
+  function updateOprecCard() { paintFeatOprec(); }
 
   /* ---------- 位置页地图瓦片：B4 ---------- */
   var TILE_HOSTS = ['webrd01', 'webrd02', 'webrd03', 'webrd04'];
@@ -699,22 +771,27 @@
   }
 
   /* ---------- 车况原始数据：A3 ---------- */
-  function renderRaw() {
-    var box = $('rawList'); if (!box) return;
+  var RAW_CN = { remainingfuel: '剩余油量', fuelleftover: '剩余油量（升）', remainedoilmile: '续航里程', fuelconsumption100km: '百公里油耗', ignitecumulativeoil: '点火累计油耗', ignitecumulativemileage: '点火累计里程', totalodometer: '总里程', vehicletemperature: '车内温度', environmentaltemp: '车外温度', lftyrepressure: '左前胎压', rftyrepressure: '右前胎压', lrtyrepressure: '左后胎压', rrtyrepressure: '右后胎压', enginewatertemp: '水温', batteryvoltage: '电瓶电压', airconditioningsettemperature: '空调设定温度', frontreqwindlevel: '空调风量挡位', gcjlng: '经度', gcjlat: '纬度', gpsspeed: '车速', windowstatus: '车窗状态', enginestatus: '发动机状态', engine: '发动机状态', remotengine: '发动机状态', remoteenginestatus: '发动机状态', updatetime: '数据时间' };
+  function rawRow(k, v) {
+    var txt = (v && typeof v === 'object') ? JSON.stringify(v) : String(v);
+    var div = document.createElement('div'); div.className = 'raw-item';
+    var a = document.createElement('span');
+    var cn = RAW_CN[k];
+    if (cn) { var c = document.createElement('span'); c.className = 'raw-cn'; c.textContent = cn; a.appendChild(c); var e = document.createElement('span'); e.className = 'raw-en'; e.textContent = k; a.appendChild(e); }
+    else a.textContent = k;
+    var b = document.createElement('b'); b.textContent = txt;
+    div.appendChild(a); div.appendChild(b);
+    return div;
+  }
+  function renderRawInto(box) {
+    if (!box) return;
     var flat = flatten(CA.st.statusData || {});
     var keys = Object.keys(flat).sort();
     box.innerHTML = '';
     if (!keys.length) { box.innerHTML = '<p class="muted">暂无车况数据，先回首页刷新</p>'; return; }
-    keys.forEach(function (k) {
-      var v = flat[k];
-      var txt = (v && typeof v === 'object') ? JSON.stringify(v) : String(v);
-      var div = document.createElement('div'); div.className = 'raw-item';
-      var a = document.createElement('span'); a.textContent = k;
-      var b = document.createElement('b'); b.textContent = txt;
-      div.appendChild(a); div.appendChild(b);
-      box.appendChild(div);
-    });
+    keys.forEach(function (k) { box.appendChild(rawRow(k, flat[k])); });
   }
+  function renderRaw() { renderRawInto($('rawList')); renderRawInto($('shRawList')); }
 
   /* ---------- 数据校验：C1 ---------- */
   var checkUnit = 'pct';
@@ -1035,6 +1112,9 @@
       chip.className = 'data-chip'; chip.id = 'dataTimeChip'; chip.textContent = '--';
       var tools = nbTop.querySelector('.nb-tools');
       if (tools) nbTop.insertBefore(chip, tools); else nbTop.appendChild(chip);
+      var cpt = document.createElement('span');
+      cpt.className = 'nb-compact'; cpt.id = 'nbCompact';
+      if (tools) nbTop.insertBefore(cpt, tools); else nbTop.appendChild(cpt);
       var lpTimer = null, lpFired = false;
       chip.addEventListener('pointerdown', function () {
         lpFired = false;
@@ -1046,20 +1126,15 @@
       chip.addEventListener('click', function () { if (!lpFired) CA.pane('rawdata'); });
     }
     var duo = document.querySelector('.nb-duo');
-    if (duo) {
-      var oc = document.createElement('div');
-      oc.className = 'nb-oprec'; oc.id = 'oprecCard'; oc.setAttribute('data-goto', 'oprec'); oc.tabIndex = 0;
-      oc.innerHTML = '<div class="nb-oprec-hd"><span>操作记录</span><span>›</span></div><div class="nb-oprec-latest" id="oprecLatest">暂无操作记录</div>';
-      duo.appendChild(oc);
-    }
     var addBar = $('addBar');
     var quick = document.createElement('div');
     quick.className = 'nb-quick'; quick.id = 'quickAc';
-    quick.innerHTML = '<div class="nb-q-temp">车内温度 <span id="qTemp">--</span>°</div>' +
+    quick.innerHTML = '<div class="nb-q-row1"><div class="nb-q-temp">车内温度 <span id="qTemp">--</span>°</div>' +
       '<div class="nb-q-btns">' +
       '<button class="nb-q-pow" id="qAcOn" aria-label="开空调"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.5a8 8 0 1 0 11.4 0"/></svg></button>' +
       '<button class="nb-q-pow" id="qAcOff" aria-label="关空调"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.5a8 8 0 1 0 11.4 0"/><path d="M4 4l16 16"/></svg></button>' +
-      '</div>' +
+      '</div></div>' +
+      '<div class="nb-q-div"></div>' +
       '<div class="nb-q-bar"><button id="qTempDown" aria-label="调低温度">−</button><span class="nb-q-set"><span id="qTempSet">24</span>°</span><button id="qTempUp" aria-label="调高温度">+</button></div>';
     if (addBar && addBar.parentNode) addBar.parentNode.insertBefore(quick, addBar);
     else if (duo && duo.parentNode) duo.parentNode.insertBefore(quick, duo.nextSibling);
@@ -1121,16 +1196,6 @@
       grid.appendChild(cell);
     }
   }
-  function buildCtlDom() {
-    var tabs = $('ctlTabs');
-    if (tabs) {
-      var b = document.createElement('button');
-      b.className = 'btn ghost'; b.id = 'ctlRecBtn'; b.textContent = '控车记录';
-      b.addEventListener('click', function () { CA.pane('oprec'); });
-      tabs.parentNode.insertBefore(b, tabs);
-    }
-  }
-
   /* ---------- 新 pane ---------- */
   function mkPane(name, title, sub) {
     var sec = document.createElement('section');
@@ -1150,12 +1215,14 @@
     return b;
   }
   function buildPanes() {
-    var p = mkPane('pano', '360 全景', '车端上传到云的历史照片，不是实时拍照');
+    var p = mkPane('pano', '360 全景', '点「车外拍照」现拍一张，拍完传上云这里就能看到');
     var bar = document.createElement('div'); bar.className = 'pano-bar';
     var tm = document.createElement('span'); tm.className = 'pano-time'; tm.id = 'panoTime';
+    var sh = document.createElement('button'); sh.className = 'mini-btn'; sh.id = 'panoShoot'; sh.textContent = '车外拍照';
+    sh.addEventListener('click', function () { shootPhoto(); });
     var rf = document.createElement('button'); rf.className = 'mini-btn'; rf.id = 'panoRefresh'; rf.textContent = '刷新';
     rf.addEventListener('click', function () { loadPhotos(true); });
-    bar.appendChild(tm); bar.appendChild(rf);
+    bar.appendChild(tm); bar.appendChild(sh); bar.appendChild(rf);
     p.appendChild(bar);
     var grid = document.createElement('div'); grid.className = 'pano-grid'; grid.id = 'panoGrid';
     p.appendChild(grid);
@@ -1236,9 +1303,530 @@
     document.body.appendChild(lb);
   }
 
+  /* ---------- 车外拍照：拍照指令 photograph ---------- */
+  var shootBusy = false;
+  async function shootPhoto() {
+    var b1 = $('panoShoot'), b2 = $('shPanoShoot');
+    if (shootBusy) return;
+    if (!CA.st.carId) { toast('未绑定车辆'); return; }
+    shootBusy = true;
+    [b1, b2].forEach(function (b) { if (b) { b.disabled = true; b.textContent = '拍摄中…'; } });
+    function shootDone() { shootBusy = false; [b1, b2].forEach(function (b) { if (b) { b.disabled = false; b.textContent = b === b2 ? '车外拍照' : '车外拍照'; } }); }
+    var pin = null;
+    try { pin = await CA.ap(); } catch (e) { pin = null; }
+    if (!pin) { shootDone(); return; }
+    var res = null, reason = '';
+    try {
+      res = await wrapControl({ carId: CA.st.carId, cmd: 'photograph', pin: pin });
+      if (!res.ok) reason = res.message || '下发失败';
+      else if (res._verdictOk === false) reason = res._verdict || '车端执行失败';
+    } catch (e) { reason = e.message || '拍照失败'; }
+    if (reason) { shootDone(); toast('拍照失败：' + reason); return; }
+    var before = panoCache ? panoCache.length : 0;
+    var beforeTop = (panoCache && panoCache[0]) ? String(panoCache[0].time || '') : '';
+    var end = Date.now() + 60000, done = false;
+    while (Date.now() < end) {
+      await sleep(5000);
+      try {
+        var r = await CA.call('pano', { carId: CA.st.carId, userId: '', deviceId: LSget('changan_device_id') || '' });
+        if (r && r.ok) { panoCache = parsePano(r.data); renderPano(); }
+      } catch (e) {}
+      var list = panoCache || [];
+      if (list.length > before || (list.length && beforeTop && list[0].time && String(list[0].time) !== beforeTop)) { done = true; break; }
+    }
+    shootDone();
+    toast(done ? '已上传' : '拍照失败：超时未收到新照片');
+  }
+
+  /* ---------- 功能页：卡片流 + bottom sheet ---------- */
+  function paintFeatAc() {
+    var el = $('featAcSub'); if (!el) return;
+    var d = normData(flatten(CA.st.statusData || {}));
+    var t = isNaN(d.tempIn) ? '--' : String(d.tempIn);
+    var st = CA.st.airOn === undefined ? '未获取' : (CA.st.airOn ? '已开启' : '已关闭');
+    el.innerHTML = '车内温度 <b>' + esc(t) + '°</b> · 空调' + esc(st) + ' · 设定 <b>' + acTemp() + '℃</b>';
+  }
+  function paintFeatPano() {
+    var sub = $('featPanoSub'), th = $('featPanoThumb');
+    if (!sub) return;
+    var list = panoCache || [];
+    if (!list.length) { sub.textContent = '暂无照片'; if (th) th.style.display = 'none'; return; }
+    sub.textContent = '共 ' + list.length + ' 张 · 最新 ' + fmtTimeMs(parseTime(list[0].time));
+    if (th) { th.style.display = ''; th.src = list[0].url; }
+  }
+  function paintFeatOprec() {
+    var box = $('featOprecList'); if (!box) return;
+    box.innerHTML = '';
+    if (!oprecCache.length) { box.innerHTML = '<div class="feat-rec"><b>暂无记录</b></div>'; return; }
+    oprecCache.slice(0, 2).forEach(function (r) {
+      var d = document.createElement('div'); d.className = 'feat-rec';
+      var b = document.createElement('b'); b.textContent = oprecLabel(r);
+      var s = document.createElement('span'); s.textContent = oprecResult(r) + ' · ' + fmtTimeMs(recTime(r));
+      d.appendChild(b); d.appendChild(s); box.appendChild(d);
+    });
+  }
+  function paintFeatRaw(flat) {
+    var el = $('featRawSub'); if (!el) return;
+    var d = normData(flat || flatten(CA.st.statusData || {}));
+    if (isNaN(d.fuelServer) && isNaN(d.fuelLiter) && isNaN(d.tempIn)) { el.textContent = '暂无数据'; return; }
+    var pc = pickFuel(d), rg = pickRange(d);
+    el.innerHTML = '油量 <b>' + (isNaN(pc) ? '--' : Math.round(pc) + '%') + '</b> · 续航 <b>' + (rg === null || isNaN(rg) ? '--' : Math.round(rg) + 'km') + '</b> · 车内 <b>' + (isNaN(d.tempIn) ? '--' : d.tempIn + '°') + '</b>';
+  }
+  function buildFeatPage() {
+    var sec = mkPane('features', '功能', '全部功能入口，点卡片看完整内容');
+    function card(id, title, hint, subHtml) {
+      var c = document.createElement('div');
+      c.className = 'feat-card'; c.id = id;
+      c.innerHTML = '<div class="feat-hd"><span>' + esc(title) + '</span><span>' + esc(hint) + '</span></div>' + subHtml;
+      c.addEventListener('click', function () { openSheet(id); });
+      sec.appendChild(c);
+    }
+    card('featAc', '空调', '点开操作', '<div class="feat-sub" id="featAcSub">车内温度 -- · 空调未获取 · 设定 24℃</div>');
+    card('featPano', '360 全景', '点开看照片', '<img class="feat-thumb" id="featPanoThumb" alt="" style="display:none"><div class="feat-sub" id="featPanoSub">暂无照片</div>');
+    card('featOprec', '操作记录', '点开看全部', '<div class="feat-2" id="featOprecList"></div>');
+    card('featRaw', '车况原始数据', '点开看全部', '<div class="feat-sub" id="featRawSub">暂无数据</div>');
+    var hd = document.createElement('div'); hd.className = 'feat-sec'; hd.textContent = '其他功能';
+    sec.appendChild(hd);
+    var rows = [
+      ['control', '控车', '锁车 · 车窗 · 天窗 · 启动', '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.3"/>'],
+      ['location', '车辆位置', '地图 · 停车时长', '<path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'],
+      ['trips', '行程', '最近行程列表', '<path d="M4 18.5c3-6 5-2 8-7s5-1 8-6"/><circle cx="4" cy="18.5" r="1.8"/><circle cx="20" cy="5.5" r="1.8"/>'],
+      ['track', '轨迹', '行驶轨迹', '<path d="M3 17c4-8 6 2 9-4s6-1 9-6"/><circle cx="3" cy="17" r="1.5"/><circle cx="21" cy="7" r="1.5"/>'],
+      ['msgs', '消息中心', '公告与站内信', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'],
+      ['settings', '设置', '主题 · 车模 · 首页布局', '<circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>']
+    ];
+    rows.forEach(function (r) {
+      var row = document.createElement('div'); row.className = 'feat-row';
+      row.innerHTML = '<div class="feat-ico"><svg viewBox="0 0 24 24">' + r[3] + '</svg></div><div class="feat-txt"><b>' + esc(r[1]) + '</b><span>' + esc(r[2]) + '</span></div><span class="feat-go">›</span>';
+      row.addEventListener('click', function () { CA.pane(r[0]); });
+      sec.appendChild(row);
+    });
+    paintFeatAc(); paintFeatPano(); paintFeatOprec(); paintFeatRaw();
+  }
+
+  /* ---------- bottom sheet：三档 peek / half / full，half 已是完整数据 ---------- */
+  var sheetKind = null, sheetTY = 0, sheetDetent = 'half';
+  var shOprecFilter = 'all';
+  function sheetH() { return Math.round(window.innerHeight * 0.92); }
+  function sheetY(det) {
+    var vh = window.innerHeight, h = sheetH();
+    if (det === 'full') return 0;
+    if (det === 'peek') return h - Math.round(vh * 0.20);
+    return h - Math.round(vh * 0.55);
+  }
+  function sheetMove(y, animate) {
+    var s = $('sheetBox'); if (!s) return;
+    sheetTY = y;
+    s.style.transition = animate ? 'transform .32s cubic-bezier(.22,1,.36,1)' : 'none';
+    s.style.transform = 'translate(-50%,' + Math.round(y) + 'px)';
+  }
+  function sheetTo(det) { sheetDetent = det; sheetMove(sheetY(det), true); }
+  function sheetClose() {
+    var sc = $('sheetScrim');
+    sheetMove(sheetH(), true);
+    if (sc) sc.classList.remove('show');
+    sheetKind = null;
+  }
+  function openSheet(kind) {
+    var sh = $('sheetBox'); if (!sh) return;
+    sheetKind = kind;
+    var titles = { featAc: '空调', featPano: '360 全景', featOprec: '操作记录', featRaw: '车况原始数据' };
+    setText('sheetTitle', titles[kind] || '');
+    buildSheetBody(kind);
+    var sc = $('sheetScrim'); if (sc) sc.classList.add('show');
+    sheetMove(sheetH(), false);
+    requestAnimationFrame(function () { sheetTo('half'); });
+  }
+  function renderSheetPano() {
+    var grid = $('shPanoGrid'); if (!grid) return;
+    var list = panoCache || [];
+    grid.innerHTML = '';
+    if (!list.length) { grid.innerHTML = '<div class="pano-empty">没有读到照片。点「车外拍照」现拍一张。</div>'; return; }
+    list.forEach(function (it) {
+      var cell = document.createElement('div'); cell.className = 'pano-cell';
+      var img = document.createElement('img'); img.src = it.url; img.alt = '';
+      img.addEventListener('click', function () { openPanoLb(it.url); });
+      cell.appendChild(img);
+      if (it.time) { var sp = document.createElement('span'); sp.textContent = fmtTimeMs(parseTime(it.time)); cell.appendChild(sp); }
+      grid.appendChild(cell);
+    });
+  }
+  function buildSheetBody(kind) {
+    var body = $('sheetBody'); if (!body) return;
+    body.innerHTML = '';
+    body.scrollTop = 0;
+    if (kind === 'featAc') {
+      body.innerHTML = '<div class="feat-sub" style="margin-top:2px">车内温度 <b id="shAcTempV">--</b>° · 设定 <b id="shAcTemp2">24</b>℃</div>' +
+        '<div class="nb-q-btns" style="justify-content:flex-start;margin-top:14px">' +
+        '<button class="nb-q-pow" id="shAcOn" aria-label="开空调"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.5a8 8 0 1 0 11.4 0"/></svg></button>' +
+        '<button class="nb-q-pow" id="shAcOff" aria-label="关空调"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.5a8 8 0 1 0 11.4 0"/><path d="M4 4l16 16"/></svg></button></div>' +
+        '<div class="nb-q-bar" style="margin-top:14px"><button id="shTempDown" aria-label="调低温度">−</button><span class="nb-q-set"><span id="shAcTemp">24</span>°</span><button id="shTempUp" aria-label="调高温度">+</button></div>' +
+        '<div class="seg" id="shAcChSeg" style="margin-top:14px"><button data-ch="official">官方</button><button data-ch="open">开放</button></div>' +
+        '<button class="btn ghost" id="shAcDiag" style="margin-top:14px">空调诊断日志</button>';
+      $('shAcOn').addEventListener('click', function () { CA.ta(true); });
+      $('shAcOff').addEventListener('click', function () { CA.ta(false); });
+      $('shTempDown').addEventListener('click', function () { stepTemp(-1); });
+      $('shTempUp').addEventListener('click', function () { stepTemp(1); });
+      $('shAcChSeg').querySelectorAll('button').forEach(function (b) { b.addEventListener('click', function () { setAcChannel(b.getAttribute('data-ch')); }); });
+      $('shAcDiag').addEventListener('click', function () { sheetClose(); CA.pane('acdiag'); });
+      var d = normData(flatten(CA.st.statusData || {}));
+      setText('shAcTempV', isNaN(d.tempIn) ? '--' : String(d.tempIn));
+      setText('shAcTemp2', String(acTemp()));
+      paintAcTemp(); paintQuickPow(); paintChannel();
+    } else if (kind === 'featPano') {
+      body.innerHTML = '<div style="display:flex;gap:8px;margin-bottom:12px"><button class="mini-btn" id="shPanoShoot">车外拍照</button><button class="mini-btn" id="shPanoRf">刷新</button></div><div class="pano-grid" id="shPanoGrid"></div>';
+      $('shPanoShoot').addEventListener('click', function () { shootPhoto(); });
+      $('shPanoRf').addEventListener('click', function () { loadPhotos(true); });
+      renderSheetPano();
+      loadPhotos(false);
+    } else if (kind === 'featOprec') {
+      body.innerHTML = '<div id="shOprecWrap"></div><div id="shOprecList"></div>';
+      var seg = mkSeg('shOprecFilter', OPREC_FILTERS, shOprecFilter, function (v) { shOprecFilter = v; renderOprecInto($('shOprecList'), v); });
+      $('shOprecWrap').appendChild(seg);
+      renderOprecInto($('shOprecList'), shOprecFilter);
+      loadOprec(false);
+    } else if (kind === 'featRaw') {
+      body.innerHTML = '<div id="shRawList"></div>';
+      renderRawInto($('shRawList'));
+    }
+  }
+  function buildSheet() {
+    if ($('sheetBox')) return;
+    var scrim = document.createElement('div'); scrim.className = 'sheet-scrim'; scrim.id = 'sheetScrim';
+    scrim.addEventListener('click', function () { sheetClose(); });
+    document.body.appendChild(scrim);
+    var sh = document.createElement('div'); sh.className = 'sheet'; sh.id = 'sheetBox';
+    sh.innerHTML = '<div class="sheet-grip" id="sheetGrip"><i></i></div><div class="sheet-hd"><b id="sheetTitle"></b><button class="sheet-x" id="sheetX" aria-label="关闭">✕</button></div><div class="sheet-body" id="sheetBody"></div>';
+    document.body.appendChild(sh);
+    $('sheetX').addEventListener('click', function () { sheetClose(); });
+    var startY = 0, startTY = 0, lastY = 0, lastT = 0, vel = 0, dragging = false, fromBody = false, bodyDir = 0;
+    function onDown(e) {
+      var body = $('sheetBody');
+      var inGrip = !!(e.target.closest('#sheetGrip') || e.target.closest('.sheet-hd'));
+      var inBody = !!e.target.closest('#sheetBody');
+      if (inBody && !inGrip && body && body.scrollTop > 0) return;
+      dragging = true; fromBody = inBody && !inGrip; bodyDir = 0;
+      startY = lastY = e.clientY; startTY = sheetTY; lastT = Date.now(); vel = 0;
+      sh.style.transition = 'none';
+      try { sh.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    function onMove(e) {
+      if (!dragging) return;
+      var dy = e.clientY - startY;
+      if (fromBody && !bodyDir && Math.abs(dy) > 4) bodyDir = dy > 0 ? 1 : -1;
+      if (fromBody && bodyDir < 0) { dragging = false; return; }
+      var now = Date.now();
+      if (now > lastT) { vel = (e.clientY - lastY) / (now - lastT); lastY = e.clientY; lastT = now; }
+      var y = startTY + dy;
+      var top = sheetY('full'), bot = sheetY('peek') + 80;
+      if (y < top) y = top + (y - top) * 0.3;
+      if (y > bot) y = bot + (y - bot) * 0.3;
+      sheetMove(y, false);
+    }
+    function onUp() {
+      if (!dragging) return;
+      dragging = false;
+      var y = sheetTY, v = vel;
+      var pk = sheetY('peek'), hf = sheetY('half'), fl = sheetY('full');
+      if (y > pk + 55 || (v > 0.45 && y > hf)) { sheetClose(); return; }
+      var det = 'half';
+      if (v < -0.45) det = (y <= hf) ? 'full' : 'half';
+      else if (v > 0.45) det = (y >= hf) ? 'peek' : 'half';
+      else {
+        var dPk = Math.abs(y - pk), dHf = Math.abs(y - hf), dFl = Math.abs(y - fl);
+        det = dPk < dHf ? (dPk < dFl ? 'peek' : 'full') : (dHf < dFl ? 'half' : 'full');
+      }
+      sheetTo(det);
+    }
+    sh.addEventListener('pointerdown', onDown);
+    sh.addEventListener('pointermove', onMove);
+    sh.addEventListener('pointerup', onUp);
+    sh.addEventListener('pointercancel', function () { if (dragging) { dragging = false; sheetTo(sheetDetent); } });
+    window.addEventListener('resize', function () { if (sheetKind) sheetMove(sheetY(sheetDetent), false); });
+  }
+
+  /* ---------- 底部导航：水滴滑动胶囊 + 图标弹跳 ---------- */
+  var tabCap = null, tabCur = 'status';
+  function tabTo(name, instant) {
+    var bar = $('tabbar'); if (!bar) return;
+    var btn = bar.querySelector('button[data-tab="' + name + '"]');
+    if (!tabCap) { tabCap = document.createElement('div'); tabCap.className = 'tab-cap'; bar.appendChild(tabCap); }
+    if (!btn) { tabCap.style.opacity = '0'; return; }
+    tabCap.style.opacity = '1';
+    var br = bar.getBoundingClientRect();
+    if (!br.width) return;
+    var r = btn.getBoundingClientRect();
+    var tx = r.left - br.left, tw = r.width;
+    var cx = parseFloat(tabCap.style.left || '0'), cw = parseFloat(tabCap.style.width || tw);
+    tabCur = name;
+    if (instant || !tabCap.style.left) {
+      tabCap.style.left = tx + 'px'; tabCap.style.width = tw + 'px';
+      return;
+    }
+    try { tabCap.getAnimations().forEach(function (a) { a.cancel(); }); } catch (e) {}
+    var span = Math.abs(tx - cx) + tw;
+    var kfs = (tx >= cx) ? [
+      { left: cx + 'px', width: cw + 'px' },
+      { left: cx + 'px', width: span + 'px', offset: 0.55 },
+      { left: tx + 'px', width: tw + 'px', offset: 1 }
+    ] : [
+      { left: cx + 'px', width: cw + 'px' },
+      { left: tx + 'px', width: span + 'px', offset: 0.55 },
+      { left: tx + 'px', width: tw + 'px', offset: 1 }
+    ];
+    if (tabCap.animate) {
+      var anim = tabCap.animate(kfs, { duration: 400, easing: 'cubic-bezier(.3,1.4,.4,1)', fill: 'forwards' });
+      anim.onfinish = function () { tabCap.style.left = tx + 'px'; tabCap.style.width = tw + 'px'; };
+    } else {
+      tabCap.style.left = tx + 'px'; tabCap.style.width = tw + 'px';
+    }
+    var svg = btn.querySelector('svg');
+    if (svg && svg.animate) svg.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25)', offset: 0.4 }, { transform: 'scale(.95)', offset: 0.7 }, { transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' });
+  }
+  function initTabCap() {
+    window.addEventListener('resize', function () { tabTo(tabCur, true); });
+  }
+
+  /* ---------- 首页收伞式吸顶标题 ---------- */
+  var scrollTick = false, snapTimer = null, heroTransOff = false;
+  function stageFx(y, pZ) {
+    var st = $('stage'); if (!st) return;
+    var ty = Math.min(110, y * 0.5);
+    var sc = (1 + (pZ || 0)) * (1 - 0.06 * Math.min(1, y / 220));
+    st.style.transform = 'translateY(' + ty + 'px) scale(' + sc + ')';
+  }
+  function statusVisible() { var sp = document.querySelector('[data-pane="status"]'); return !sp || !sp.classList.contains('hidden'); }
+  function scrollFx() {
+    var top = $('nbTop'), hero = $('fuelHero');
+    if (!top || !hero) return;
+    var FOLD = 220, SNAP_MIN = 40;
+    function apply() {
+      scrollTick = false;
+      if (!statusVisible()) return;
+      var y = window.scrollY || 0;
+      var p = Math.min(1, y / FOLD);
+      hero.style.transform = 'translateY(' + (-y * 0.35) + 'px) scale(' + (1 - 0.22 * p) + ')';
+      hero.style.opacity = String(1 - 0.85 * p);
+      var cpt = $('nbCompact');
+      if (cpt) cpt.style.opacity = p > 0.92 ? '1' : '0';
+      top.classList.toggle('scrolled', y > 24);
+      stageFx(y, 0);
+    }
+    function onScroll() {
+      if (!heroTransOff) { heroTransOff = true; hero.style.transition = 'none'; }
+      if (!scrollTick) { scrollTick = true; requestAnimationFrame(apply); }
+      clearTimeout(snapTimer);
+      snapTimer = setTimeout(snapCheck, 130);
+    }
+    function snapCheck() {
+      if (pulling) return;
+      if (!statusVisible()) return;
+      var y = window.scrollY || 0;
+      if (y > SNAP_MIN && y < FOLD) window.scrollTo({ top: FOLD, behavior: 'smooth' });
+      else if (y > 0 && y <= SNAP_MIN) window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('scrollend', function () { snapCheck(); });
+    apply();
+  }
+
+  /* ---------- 首页弹性下拉刷新 ---------- */
+  var pulling = false;
+  function pullFx() {
+    var pane = document.querySelector('[data-pane="status"]');
+    var ind = $('pullInd'), ring = $('pullRing'), txt = $('pullTxt');
+    if (!pane || !ind) return;
+    var startY = 0, dy = 0, refreshing = false;
+    var svg = ind.querySelector('svg');
+    function springBack(ms, done) {
+      var fromSec = pane.style.transform || 'translateY(0px)';
+      var fromInd = ind.style.transform || 'translate(-50%,-70px)';
+      if (!pane.animate || !ind.animate) { pane.style.transform = ''; ind.style.transform = ''; if (done) done(); return; }
+      var a1 = pane.animate([{ transform: fromSec }, { transform: 'translateY(-6px)', offset: 0.7 }, { transform: 'translateY(0px)' }], { duration: ms, easing: 'cubic-bezier(.22,1,.36,1)' });
+      var a2 = ind.animate([{ transform: fromInd }, { transform: 'translate(-50%,-76px)', offset: 0.7 }, { transform: 'translate(-50%,-70px)' }], { duration: ms, easing: 'cubic-bezier(.22,1,.36,1)' });
+      a1.onfinish = function () { pane.style.transform = ''; ind.style.transform = ''; if (done) done(); };
+      a2.onfinish = function () {};
+    }
+    pane.addEventListener('touchstart', function (e) {
+      if (window.scrollY > 0 || refreshing) return;
+      if (e.target.closest('#stage') || e.target.closest('#slideStart')) return;
+      startY = e.touches[0].clientY; pulling = true; dy = 0;
+      ind.style.transition = 'none';
+    }, { passive: true });
+    pane.addEventListener('touchmove', function (e) {
+      if (!pulling || refreshing) return;
+      dy = e.touches[0].clientY - startY;
+      if (dy <= 0) {
+        pane.style.transform = '';
+        ind.style.transform = 'translate(-50%,-70px)';
+        if (svg) svg.style.transform = '';
+        if (ring) ring.style.strokeDashoffset = '100';
+        stageFx(0, 0);
+        return;
+      }
+      var p = Math.min(1, dy / 70);
+      var disp = Math.min(90, Math.pow(dy, 0.5) * 9);
+      pane.style.transform = 'translateY(' + disp + 'px)';
+      ind.style.transform = 'translate(-50%,' + (-70 + disp) + 'px)';
+      if (svg) svg.style.transform = 'rotate(' + Math.min(180, dy * 1.8) + 'deg)';
+      if (ring) ring.style.strokeDashoffset = String(100 - p * 100);
+      if (txt) txt.textContent = p >= 1 ? '松手刷新车况' : '下拉刷新车况';
+      stageFx(0, Math.min(0.12, dy / 600));
+    }, { passive: true });
+    pane.addEventListener('touchend', function () {
+      if (!pulling) return;
+      pulling = false;
+      ind.style.transition = '';
+      if (svg) svg.style.transform = '';
+      var stage = $('stage');
+      if (stage) { stage.style.transition = 'transform .42s cubic-bezier(.22,1,.36,1)'; setTimeout(function () { stage.style.transition = ''; }, 450); }
+      stageFx(0, 0);
+      if (dy >= 70 && !refreshing) {
+        refreshing = true;
+        ind.classList.add('spin');
+        if (txt) txt.textContent = '正在刷新…';
+        skHeroShow();
+        var pr = CA.rf ? CA.rf(true) : Promise.resolve();
+        pr.then(function () {
+          refreshing = false;
+          ind.classList.remove('spin');
+          if (ring) ring.style.strokeDashoffset = '100';
+          springBack(500, function () { toast('车况已刷新'); });
+        });
+      } else {
+        if (ring) ring.style.strokeDashoffset = '100';
+        springBack(300);
+      }
+      dy = 0;
+    });
+  }
+
+  /* ---------- 首页骨架屏：扫光渐显 ---------- */
+  function buildSkeleton() {
+    var sec = document.querySelector('[data-pane="status"]'); if (!sec || $('skWrap')) return;
+    var top = $('nbTop');
+    var w = document.createElement('div'); w.className = 'sk-wrap'; w.id = 'skWrap';
+    w.style.top = ((top ? top.offsetHeight : 54) + 4) + 'px';
+    w.innerHTML =
+      '<div class="sk sk-hero"><i style="width:46%;height:44px"></i><i style="width:100%;height:8px;margin-top:14px"></i><i style="width:38%;height:12px;margin-top:10px"></i></div>' +
+      '<div class="sk" style="height:33vh;min-height:220px;margin:4px -18px 0;border-radius:0"></div>' +
+      '<div class="sk" style="height:140px;margin-top:10px"></div>' +
+      '<div class="sk" style="height:64px;margin-top:10px"></div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"><div class="sk" style="height:118px"></div><div class="sk" style="height:118px"></div></div>' +
+      '<div class="sk" style="height:96px;margin-top:10px"></div>';
+    sec.appendChild(w);
+    var rb = $('refreshBtn');
+    if (rb) rb.addEventListener('click', function () { skHeroShow(); });
+  }
+  function skHide() {
+    var w = $('skWrap');
+    if (w) { w.style.opacity = '0'; setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, 320); }
+    var h = $('skHeroAbs');
+    if (h) { h.style.opacity = '0'; setTimeout(function () { if (h.parentNode) h.parentNode.removeChild(h); }, 320); }
+  }
+  function skHeroShow() {
+    var hero = $('fuelHero'); if (!hero || $('skHeroAbs')) return;
+    var d = document.createElement('div');
+    d.className = 'sk'; d.id = 'skHeroAbs';
+    d.style.cssText = 'position:absolute;inset:0;z-index:6;padding:16px;transition:opacity .3s ease';
+    d.innerHTML = '<i style="width:46%;height:44px"></i><i style="width:100%;height:8px;margin-top:14px"></i><i style="width:38%;height:12px;margin-top:10px"></i>';
+    hero.appendChild(d);
+  }
+
+  /* ---------- 图标动效：Morphicons 成对按钮变形 ---------- */
+  var MORPH_PAIRS = { LockDoor: 'UnLockDoor', UnLockDoor: 'LockDoor', OpenWindow: 'CloseWindow', CloseWindow: 'OpenWindow', WindowSlit: 'CloseWindow', OpenDormer: 'CloseDormer', CloseDormer: 'OpenDormer', SkyWindowLiftUp: 'CloseDormer', OpenEngine: 'CloseEngine', CloseEngine: 'OpenEngine' };
+  var morphLib = null, morphFailed = false;
+  function morphLoad() {
+    if (morphLib) return Promise.resolve(morphLib);
+    if (morphFailed) return Promise.resolve(null);
+    return import('https://cdn.jsdelivr.net/npm/morphicons@2.0.2/dist/dom.js').then(function (m) {
+      morphLib = m; return m;
+    }).catch(function () { morphFailed = true; return null; });
+  }
+  function morphBtn(btn, pairBtn) {
+    if (!btn || !pairBtn) return;
+    var paths = btn.querySelectorAll('path');
+    var targets = pairBtn.querySelectorAll('path');
+    if (!paths.length || !targets.length) return;
+    morphLoad().then(function (m) {
+      if (!m || !m.createMorph) return;
+      paths.forEach(function (p, i) {
+        var t = targets[i] ? targets[i].getAttribute('d') : null;
+        if (!t) return;
+        var orig = p.getAttribute('d');
+        try {
+          if (!p._morph) p._morph = m.createMorph(p, orig, { reducedMotion: 'user', strokeWidth: 1.8 });
+          p._morph.morphTo(t);
+          setTimeout(function () { try { p._morph.morphTo(orig); } catch (e) {} }, 900);
+        } catch (e) {}
+      });
+    });
+  }
+  function initMorph() {
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('.ctl-sq');
+      if (b) {
+        var pair = MORPH_PAIRS[b.getAttribute('data-cmd')];
+        if (pair) morphBtn(b, document.querySelector('.ctl-sq[data-cmd="' + pair + '"]'));
+        return;
+      }
+      var btn = e.target.closest('button');
+      var id = btn ? btn.id : '';
+      if (id === 'unlockBtn') morphBtn($('unlockBtn'), $('lockBtn'));
+      else if (id === 'lockBtn') morphBtn($('lockBtn'), $('unlockBtn'));
+      else if (id === 'qAcOn') morphBtn($('qAcOn'), $('qAcOff'));
+      else if (id === 'qAcOff') morphBtn($('qAcOff'), $('qAcOn'));
+    });
+  }
+
+  /* ---------- Lordicon 成功反馈：对勾图标未核实，钩子就绪、URL 待填 ---------- */
+  var LORD_CHECK_URL = 'https://wwd.yxmama.com/lord-check.json'; // 成功对勾：Lordicon 官方 system-outline-31-check，自托管在下载服务器；为空时不加载、不显示
+  var lordLoaded = false;
+  function lordEnsure(cb) {
+    if (!LORD_CHECK_URL) { cb(false); return; }
+    if (window.customElements && customElements.get('lord-icon')) { cb(true); return; }
+    if (lordLoaded) { cb(false); return; }
+    lordLoaded = true;
+    var s = document.createElement('script');
+    s.type = 'module';
+    s.src = 'https://cdn.jsdelivr.net/npm/@lordicon/element@3';
+    s.onload = function () { cb(true); };
+    s.onerror = function () { cb(false); };
+    document.head.appendChild(s);
+  }
+  function initLordToast() {
+    var t = $('toast'); if (!t || !window.MutationObserver) return;
+    new MutationObserver(function () {
+      if (!t.classList.contains('show')) return;
+      var msg = t.textContent || '';
+      if (!/成功|已开启|已关闭|已上传|已刷新/.test(msg) || /失败/.test(msg)) return;
+      if (t.querySelector('lord-icon')) return;
+      lordEnsure(function (ok) {
+        if (!ok || !t.classList.contains('show')) return;
+        if (t.querySelector('lord-icon')) return;
+        var ic = document.createElement('lord-icon');
+        ic.setAttribute('src', LORD_CHECK_URL);
+        ic.setAttribute('trigger', 'in');
+        ic.setAttribute('stroke', 'light');
+        ic.setAttribute('colors', 'primary:#e8e8ed,secondary:#e8e8ed');
+        ic.style.width = '20px'; ic.style.height = '20px';
+        t.insertBefore(ic, t.firstChild);
+      });
+    }).observe(t, { childList: true, attributes: true, attributeFilter: ['class'] });
+  }
+  function injectAboutCredit() {
+    var v = $('latestVer'); if (!v || $('lordCredit')) return;
+    var row = v.closest('.set-row'); if (!row || !row.parentNode) return;
+    var c = document.createElement('div');
+    c.className = 'set-row'; c.id = 'lordCredit';
+    c.innerHTML = '<div class="set-txt"><b>图标动效</b><span>Lordicon</span></div>';
+    row.parentNode.insertBefore(c, row.nextSibling);
+  }
+
   /* ---------- 钩子：app.js 通过 window.CA209 调用 ---------- */
   function onPane(name) {
     if (name === 'pano') loadPhotos(false);
+    else if (name === 'features') { loadPhotos(false); loadOprec(false); paintFeatAc(); paintFeatRaw(); }
     else if (name === 'oprec') loadOprec(true);
     else if (name === 'rawdata') renderRaw();
     else if (name === 'model') renderModel();
@@ -1270,15 +1858,20 @@
     onStatus: onStatus,
     onPane: onPane,
     onLoc: onLoc,
-    onTrips: onTrips
+    onTrips: onTrips,
+    tabTo: tabTo,
+    scrollFx: scrollFx,
+    pullFx: pullFx
   };
   function init() {
     safe(buildCss);
     safe(buildHomeDom);
     safe(buildAirDom);
     safe(buildLocDom);
-    safe(buildCtlDom);
     safe(buildPanes);
+    safe(buildFeatPage);
+    safe(buildSheet);
+    safe(buildSkeleton);
     safe(injectSettings);
     safe(bindHomeToggles);
     safe(applyPanoHome);
@@ -1286,6 +1879,10 @@
     safe(paintAcTemp);
     safe(paintChannel);
     safe(paintSrcSegs);
+    safe(initMorph);
+    safe(initLordToast);
+    safe(injectAboutCredit);
+    safe(initTabCap);
   }
   init();
 })();

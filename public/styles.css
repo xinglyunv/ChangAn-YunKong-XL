@@ -1,4 +1,4 @@
-/* 长安车控 · 免费版 — 深色毛玻璃，借鉴原版岁岁长安的布局与配色，全部自写 */
+/* 长安远程 · 免费版 — 深色毛玻璃，借鉴原版岁岁长安的布局与配色，全部自写 */
 * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 :root {
   --b: #08090d;
@@ -15,7 +15,7 @@
   --warn: #ffb020;
   --bad: #ff6060;
   --pill: rgba(16, 19, 26, .72);
-  --bar: rgba(22, 24, 31, .82);
+  --bar: rgba(22, 24, 31, .5);
   --panel: rgba(22, 24, 31, .94);
   --sheet: #16181f;
   --topbar: rgba(8, 9, 13, .72);
@@ -30,7 +30,7 @@
   --sab: env(safe-area-inset-bottom, 0);
 }
 /* 浅色主题：同一套变量换值，组件不用逐个重写 */
-.lt { --b: #ffffff; --cd: rgba(0, 0, 0, .10); --cb: rgba(0, 0, 0, .16); --tx: #1d1d1f; --t2: rgba(0, 0, 0, .62); --t3: rgba(0, 0, 0, .38); --icon: #1d1d1f; --pill: rgba(255, 255, 255, .85); --bar: rgba(255, 255, 255, .82); --panel: rgba(255, 255, 255, .94); --sheet: #f5f5f7; --topbar: rgba(255, 255, 255, .72); --ontxt: #2456e6; --oktxt: #1d7a4c; --badtxt: #c22727; --grid: rgba(0, 0, 0, .06); --rip: rgba(0, 0, 0, .12); --fuel: #6e6e73; }
+.lt { --b: #ffffff; --cd: rgba(0, 0, 0, .10); --cb: rgba(0, 0, 0, .16); --tx: #1d1d1f; --t2: rgba(0, 0, 0, .62); --t3: rgba(0, 0, 0, .38); --icon: #1d1d1f; --pill: rgba(255, 255, 255, .85); --bar: rgba(255, 255, 255, .6); --panel: rgba(255, 255, 255, .94); --sheet: #f5f5f7; --topbar: rgba(255, 255, 255, .72); --ontxt: #2456e6; --oktxt: #1d7a4c; --badtxt: #c22727; --grid: rgba(0, 0, 0, .06); --rip: rgba(0, 0, 0, .12); --fuel: #6e6e73; }
 .lt .bg { background: radial-gradient(120% 55% at 50% 0%, rgba(58, 104, 232, .10), transparent 62%); }
 .lt .bg::after { background: linear-gradient(180deg, rgba(255, 255, 255, .45) 0%, rgba(255, 255, 255, .48) 42%, var(--b) 72%); }
 .lt .wm { color: rgba(0, 0, 0, .05); }
@@ -264,8 +264,8 @@ button { font-family: inherit; }
   position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--sab) + 10px); z-index: 40;
   width: min(480px, calc(100vw - 24px));
   display: flex; background: var(--bar); border: 1px solid var(--cb);
-  border-radius: 999px; padding: 6px; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 10px 30px rgba(0, 0, 0, .45);
+  border-radius: 999px; padding: 6px; backdrop-filter: blur(26px) saturate(1.7); -webkit-backdrop-filter: blur(26px) saturate(1.7);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 8px 24px rgba(0, 0, 0, .28);
 }
 #tabbar button {
   flex: 1; background: none; border: 0; color: var(--t3); cursor: pointer;
@@ -273,7 +273,7 @@ button { font-family: inherit; }
   font-size: 10px; border-radius: 18px;
 }
 #tabbar button svg { width: 21px; height: 21px; }
-#tabbar button.active { color: var(--tx); background: var(--cb); }
+#tabbar button.active { color: var(--tx); }
 
 /* ---------- 弹层 ---------- */
 .modal {
@@ -414,16 +414,11 @@ button { font-family: inherit; }
 .nb-act.done .nb-ico { border-color: rgba(52, 208, 122, .5); background: rgba(52, 208, 122, .16); }
 .nb-act.fail .nb-ico { border-color: rgba(255, 96, 96, .5); background: rgba(255, 96, 96, .16); }
 .nb-act[disabled] { opacity: .45; }
-/* 控车页吸顶分类 */
-.ctl-tabs { position: sticky; top: calc(var(--sat) + 6px); z-index: 20; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 6px 0 8px; margin: 0 -18px; padding-left: 18px; padding-right: 18px; background: linear-gradient(var(--b) 72%, transparent); }
-.ctl-tabs::-webkit-scrollbar { display: none; }
-.ctl-tab { flex: none; padding: 7px 13px; border-radius: 999px; background: var(--cd); border: 1px solid var(--cb); color: var(--t2); font-size: 12px; cursor: pointer; }
-.ctl-tab.on { background: rgba(36, 86, 230, .22); border-color: rgba(36, 86, 230, .5); color: var(--tx); font-weight: 600; }
 /* 触点涟漪 */
 .rip { position: absolute; border-radius: 50%; background: var(--rip); pointer-events: none; transform: scale(0); animation: rip .55s ease-out forwards; }
 @keyframes rip { to { transform: scale(1); opacity: 0; } }
 /* 毛玻璃补齐：无 backdrop-filter 的卡片也要模糊背后壁纸，卡内文字保持清晰 */
-.field, .air-hero, .loc-cell, .track-map, .track-cell, .donate, .nb-m, .nb-loc, .nb-trip, .ctl-tab { backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.field, .air-hero, .loc-cell, .track-map, .track-cell, .donate, .nb-m, .nb-loc, .nb-trip { backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 .nb-msg, .nb-bt, .nb-ico { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 /* 滚动渐显（80ms 错开由 JS 设 delay） */
 .rv { opacity: 0; transform: translateY(14px); filter: blur(2px); transition: opacity .5s ease, transform .5s ease, filter .5s ease; }
@@ -436,8 +431,8 @@ button { font-family: inherit; }
 .pull .pr-fg { stroke: var(--a2); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; }
 .pull.spin .pr-fg { animation: ringspin .9s linear infinite; stroke-dashoffset: 72; }
 /* 按压回弹（StyleKit：按下 110ms 到 0.96，松开 420ms 弹簧回弹） */
-.nb-act, .nb-loc, .nb-trip, .mini-btn, .cf-btn, .nb-msg, .nb-car, #tabbar button, .ctl-sq, .ctl-tab, .nb-num, .nb-menu button, .donate-amts button { transition: transform .42s cubic-bezier(.22, 1, .36, 1), background .18s ease, border-color .18s ease, box-shadow .18s ease, opacity .18s ease; }
-.nb-act:active, .nb-loc:active, .nb-trip:active, .mini-btn:active, .cf-btn:active, .nb-msg:active, .nb-car:active, #tabbar button:active, .ctl-sq:active, .ctl-tab:active, .nb-num:active, .donate-amts button:active { transform: scale(.96); transition-duration: .11s; }
+.nb-act, .nb-loc, .nb-trip, .mini-btn, .cf-btn, .nb-msg, .nb-car, #tabbar button, .ctl-sq, .nb-num, .nb-menu button, .donate-amts button { transition: transform .42s cubic-bezier(.22, 1, .36, 1), background .18s ease, border-color .18s ease, box-shadow .18s ease, opacity .18s ease; }
+.nb-act:active, .nb-loc:active, .nb-trip:active, .mini-btn:active, .cf-btn:active, .nb-msg:active, .nb-car:active, #tabbar button:active, .ctl-sq:active, .nb-num:active, .donate-amts button:active { transform: scale(.96); transition-duration: .11s; }
 .ctl-sq:focus-visible, .mini-btn:focus-visible, .cf-btn:focus-visible, .nb-act:focus-visible, .nb-msg:focus-visible { outline: 2px solid #557B79; outline-offset: 2px; }
 /* ---------- 首页编辑模式（1.0.8）：顶栏编辑按钮 + 块右上角 ×/↑/↓ + 底部添加栏 ---------- */
 .nb-tools { display: flex; align-items: center; gap: 8px; }

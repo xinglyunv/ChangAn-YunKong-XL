@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#08090d">
-<title>长安车控</title>
+<title>长安远程</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -23,14 +23,15 @@
 
 <!-- ================= 登录页 ================= -->
 <div id="loginPage" class="page login hidden">
-  <div class="logo">长安车控</div>
-  <div class="sub">登录长安车主账号，即可在本机远程控制车辆。</div>
+  <img class="sp-logo" src="app-icon.png" alt="长安远程">
+  <div class="sp-name">长安远程</div>
+  <div class="sp-sub">免费远程控车</div>
   <form id="loginForm">
-    <div class="field"><input id="phoneInput" type="tel" inputmode="numeric" maxlength="11" placeholder="手机号" autocomplete="tel"></div>
-    <div class="field">
-      <input id="codeInput" type="number" inputmode="numeric" maxlength="6" placeholder="短信验证码" autocomplete="one-time-code">
-      <button type="button" class="mini" id="sendCodeBtn">获取验证码</button>
-    </div>
+    <div class="field fl"><input id="phoneInput" type="tel" inputmode="numeric" maxlength="11" placeholder=" " autocomplete="tel"><label for="phoneInput">手机号</label></div>
+    <div class="ferr" id="phoneErr"></div>
+    <div class="code-cap"><span>短信验证码</span><button type="button" class="mini" id="sendCodeBtn">获取验证码</button></div>
+    <div class="code6" id="codeBoxes"></div>
+    <div class="ferr" id="codeErr"></div>
     <button class="btn" id="loginBtn" type="submit">登录并绑定车辆</button>
   </form>
   <div class="foot">接口经代理转发至长安官方<br>登录态只保存在这台手机上</div>
@@ -162,7 +163,6 @@
   <section class="pane hidden" data-pane="control">
     <div class="page-title">控车</div>
     <div class="page-sub" id="controlSub">未绑定车辆</div>
-    <div class="ctl-tabs" id="ctlTabs"></div>
   </section>
 
   <!-- ===== 位置 ===== -->
@@ -262,7 +262,7 @@
     </div>
     <div class="set-hd">关于</div>
     <div class="set-list">
-      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v2.0.9</span></div></div>
+      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v2.1.0</span></div></div>
       <div class="set-row" id="thanksRow"><div class="set-txt"><b>鸣谢开发者</b><span>查看</span></div></div>
       <div class="set-row" id="msgsRow"><div class="set-txt"><b>消息中心</b><span>站内信</span></div></div>
       <div class="set-row hidden" id="qqRow"><div class="set-txt"><b id="qqLab">QQ交流群</b><span id="qqNum"></span></div></div>
@@ -283,7 +283,7 @@
     <div class="set-hd">捐赠时间榜</div>
     <div id="donateList"><p class="muted">暂无捐赠记录</p></div>
     </div>
-    <div class="foot">长安车控 · 免费版</div>
+    <div class="foot">长安远程 · 免费版</div>
   </section>
 
   <!-- ===== 设置 ===== -->
@@ -332,9 +332,9 @@
 
 <!-- ================= 底部导航（5 个） ================= -->
 <nav id="tabbar" class="hidden">
-  <button data-tab="status" class="active"><svg viewBox="0 0 24 24"><path d="M3 13l1.5-4.5A2 2 0 0 1 6.4 7h11.2a2 2 0 0 1 1.9 1.5L21 13v5a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 17 18v-1.5H7V18a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 3 18v-5z"/><circle cx="7.5" cy="13.5" r="1.6"/><circle cx="16.5" cy="13.5" r="1.6"/></svg><span>首页</span></button>
+  <button data-tab="features"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.8"/></svg><span>功能</span></button>
   <button data-tab="control"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>控车</span></button>
-  <button data-tab="pano"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M3 17l5-4 4 3 4-4 5 4"/></svg><span>360</span></button>
+  <button data-tab="status" class="active"><svg viewBox="0 0 24 24"><path d="M3 13l1.5-4.5A2 2 0 0 1 6.4 7h11.2a2 2 0 0 1 1.9 1.5L21 13v5a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 17 18v-1.5H7V18a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 3 18v-5z"/><circle cx="7.5" cy="13.5" r="1.6"/><circle cx="16.5" cy="13.5" r="1.6"/></svg><span>首页</span></button>
   <button data-tab="trips"><svg viewBox="0 0 24 24"><path d="M4 18.5c3-6 5-2 8-7s5-1 8-6"/><circle cx="4" cy="18.5" r="1.8"/><circle cx="20" cy="5.5" r="1.8"/></svg><span>行程</span></button>
   <button data-tab="mine"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-5 7-5s5.8 1.8 7 5"/></svg><span>我的</span></button>
 </nav>
