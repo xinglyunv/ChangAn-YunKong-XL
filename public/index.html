@@ -73,7 +73,7 @@
         </div>
       </div>
       <div class="nb-bar"><i id="sFuelBar" style="width:0%"></i></div>
-      <div class="nb-range">续航 <span id="sRangeKm">--</span> km</div>
+      <div class="nb-range" id="rangeCard"><span id="rangeLabel">续航里程</span> <span id="sRangeKm">--</span> km</div>
     </div>
     <div class="flags hide" id="carFlags"></div>
 
@@ -262,7 +262,7 @@
     </div>
     <div class="set-hd">关于</div>
     <div class="set-list">
-      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v1.0.8</span></div></div>
+      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v2.0.9</span></div></div>
       <div class="set-row" id="thanksRow"><div class="set-txt"><b>鸣谢开发者</b><span>查看</span></div></div>
       <div class="set-row" id="msgsRow"><div class="set-txt"><b>消息中心</b><span>站内信</span></div></div>
       <div class="set-row hidden" id="qqRow"><div class="set-txt"><b id="qqLab">QQ交流群</b><span id="qqNum"></span></div></div>
@@ -334,7 +334,7 @@
 <nav id="tabbar" class="hidden">
   <button data-tab="status" class="active"><svg viewBox="0 0 24 24"><path d="M3 13l1.5-4.5A2 2 0 0 1 6.4 7h11.2a2 2 0 0 1 1.9 1.5L21 13v5a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 17 18v-1.5H7V18a1.5 1.5 0 0 1-1.5 1.5h-1A1.5 1.5 0 0 1 3 18v-5z"/><circle cx="7.5" cy="13.5" r="1.6"/><circle cx="16.5" cy="13.5" r="1.6"/></svg><span>首页</span></button>
   <button data-tab="control"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>控车</span></button>
-  <button data-tab="air"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.2"/></svg><span>空调</span></button>
+  <button data-tab="pano"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M3 17l5-4 4 3 4-4 5 4"/></svg><span>360</span></button>
   <button data-tab="trips"><svg viewBox="0 0 24 24"><path d="M4 18.5c3-6 5-2 8-7s5-1 8-6"/><circle cx="4" cy="18.5" r="1.8"/><circle cx="20" cy="5.5" r="1.8"/></svg><span>行程</span></button>
   <button data-tab="mine"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-5 7-5s5.8 1.8 7 5"/></svg><span>我的</span></button>
 </nav>
@@ -406,11 +406,15 @@
 <div class="busy" id="busyOverlay"><svg class="ring" viewBox="0 0 40 40"><circle class="rg-bg" cx="20" cy="20" r="16"/><circle class="rg-fg" cx="20" cy="20" r="16"/></svg><span>加载中…</span></div>
 <div class="toast hidden" id="toast"></div>
 
+<!-- 远程停用遮罩（B8）：管理后台版本行 halted=1 时由 app.js 显示，盖住全部页面不再能用 -->
+<div class="halt hidden" id="haltPage"><div class="halt-card"><div class="halt-t">当前版本已被停用</div><div class="halt-d" id="haltMsg">当前版本已被停用，请联系管理员</div></div></div>
+
 <script src="vendor/three.min.js" onerror="var b=&quot;//cdn.jsdelivr.net/npm/three@0.147.0/&quot;;document.write(&quot;<script src=&quot;+b+&quot;build/three.min.js><\/script><script src=&quot;+b+&quot;examples/js/libs/meshopt_decoder.js><\/script><script src=&quot;+b+&quot;examples/js/loaders/GLTFLoader.js><\/script>&quot;)"></script>
 <script src="vendor/meshopt_decoder.js"></script>
 <script src="vendor/GLTFLoader.js"></script>
 <script src="viewer3d.js"></script>
 <script src="app.js"></script>
+<script src="features209.js"></script>
 <script src="changan-direct.js"></script>
 </body>
 </html>

@@ -301,7 +301,9 @@
     if (keyRes.code !== 0) throw new Error(keyRes.msg || '公钥获取失败');
     var pubB64 = (typeof keyRes.data === 'string') ? keyRes.data : (keyRes.data && (keyRes.data.publicKey || keyRes.data.key)) || '';
     if (!pubB64) throw new Error('公钥获取失败');
-    var payload = JSON.stringify({ pinVerifyCode: pinVerifyCode, cmd: p.cmd, type: p.cmd, pin: p.pin, wifiPassword: '' });
+    var pl = { pinVerifyCode: pinVerifyCode, cmd: p.cmd, type: p.cmd, pin: p.pin, wifiPassword: '' };
+    if (typeof p.temp === 'number' && p.temp >= 18 && p.temp <= 32) pl.temperature = p.temp;
+    var payload = JSON.stringify(pl);
     var s = await rsaEncrypt(pubB64, payload);
     var ex = await postForm(INCALL + '/app2/api/v3/control/execute', form({ carId: p.carId, token: p.token, isNev: '0', s: s }));
     if (ex.code !== 0) throw new Error((ex.data && ex.data.msg) || ex.msg || '指令发送失败');
@@ -325,7 +327,7 @@
       if (refresh && looksExpired(e.message || '')) {
         var r = await refreshShared(refresh); // 单飞共享，refreshShared 里已存新 token
         if (r && r.code === 0 && r.data && r.data.access_token) {
-          return await controlExecute({ token: r.data.access_token, carId: p.carId, cmd: p.cmd, pin: p.pin });
+          return await controlExecute({ token: r.data.access_token, carId: p.carId, cmd: p.cmd, pin: p.pin, temp: p.temp });
         }
       }
       throw e;
@@ -409,17 +411,35 @@
         }
         case 'air': {
           var cmd = extra.open ? 'openAir' : 'closeAir';
+          var tmp = (typeof extra.temp === 'number' && extra.temp >= 18 && extra.temp <= 32) ? extra.temp : null;
+          if (extra.channel === 'official') {
+            if (!extra.carId) return fail('未绑定车辆，请先登录');
+            if (!/^\d{4,8}$/.test(extra.pin || '')) return fail('请先输入车辆 PIN 码');
+            var ra = await controlWithRetry({ token: token, carId: extra.carId, cmd: cmd, pin: extra.pin, temp: tmp }, refresh);
+            return ok(ra);
+          }
           var ot = await getOpenToken(refresh);
           var openToken = ot.open_token || (ot.data && ot.data.open_token) || '';
           if (!openToken) return fail((ot.data && ot.data.msg) || ot.msg || '换取 open_token 失败', { raw: ot });
           var rr = await httpRaw(OPEN + '/openc-apigw/vrtm-agent/api/v2/open/car-control/', {
             method: 'POST',
             headers: { 'x-vcs-nonce': 'WYYL', 'x-vcs-timestamp': String(Math.floor(Date.now() / 1000)), 'x-vcs-user-access-token': openToken, 'Content-Type': 'application/json; charset=utf-8', 'User-Agent': 'okhttp/3.10.0' },
-            body: JSON.stringify({ carId: extra.carId, mapArgsJson: '{}', senderType: 'APP', cmd: cmd })
+            body: JSON.stringify({ carId: extra.carId, mapArgsJson: tmp === null ? '{}' : JSON.stringify({ temperature: tmp }), senderType: 'APP', cmd: cmd })
           });
           var jj = parseJson(rr.text);
           if (jj.code !== 0 && jj.code !== undefined) return fail(jj.msg || '空调指令失败', { raw: jj });
           return ok({ result: '已下发', raw: jj });
+        }
+        case 'oprec': {
+          var j11 = await withRefresh(function (t) { return getJson(INCALL + '/appserver/api/remotecontrol/operation/getOperationByToken?token=' + encodeURIComponent(t || '')); }, token, refresh);
+          if (j11.code !== 0) return fail(j11.msg || '操作记录读取失败', { raw: j11 });
+          var d11 = j11.data;
+          return ok({ list: Array.isArray(d11) ? d11 : (d11 && d11.list) || [], newToken: j11._newToken, newRefreshToken: j11._newRefreshToken });
+        }
+        case 'pano': {
+          var j12 = await withRefresh(function (t) { return postForm(INCALL + '/appserver/api/file/getMediaFilesByUserIdAndCarId', form({ token: t || '', carId: extra.carId || '', userId: extra.userId || '', deviceId: extra.deviceId || '' })); }, token, refresh);
+          if (j12.code !== 0) return fail(j12.msg || '全景照片读取失败', { raw: j12 });
+          return ok({ data: j12.data || null, newToken: j12._newToken, newRefreshToken: j12._newRefreshToken });
         }
         default:
           return fail('未知 action');

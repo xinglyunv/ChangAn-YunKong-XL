@@ -163,16 +163,29 @@ def _min_viewer3d(text):
     return m2
 
 
+def _min_features209(text):
+    """下载服务器用的 features209.js 副本：与部署包同版本 minify。
+    H5 部署包里不带 features209.js（改走 https://wwd.yxmama.com/features209.js），
+    但下载服务器上的那份仍由这段逻辑产出（部署前先传同版本文件到下载服务器）。"""
+    return minify_text("public/features209.js", text)
+
+
 def build_payload():
     """Build the deployment JSON (minified) and return (args, payload_bytes).
     viewer3d.js 不在部署文件清单里：index.html 里的相对引用在部署副本中改写成
     绝对地址 https://wwd.yxmama.com/viewer3d.js（下载服务器上的同版本文件），
-    省约 14KB payload；index.html 源码里的相对路径不动，原生 cap sync 仍读本地文件。"""
+    省约 14KB payload；index.html 源码里的相对路径不动，原生 cap sync 仍读本地文件。
+    features209.js 同理：2.0.9 新功能模块（约 17KB minified）走同一模式外链，
+    部署前先把同版本 minified 副本传到下载服务器，否则 H5 部署后新功能加载不到。"""
     html = minify_text("public/index.html", read_text(f"{APP_DIR}/public/index.html"))
     html = html.replace('src="viewer3d.js"', 'src="https://wwd.yxmama.com/viewer3d.js"')
     html = html.replace("src='viewer3d.js'", "src='https://wwd.yxmama.com/viewer3d.js'")
     if "viewer3d.js" in html.replace("https://wwd.yxmama.com/viewer3d.js", ""):
         raise SystemExit("viewer3d.js rewrite failed: relative src remains in deployed index.html")
+    html = html.replace('src="features209.js"', 'src="https://wwd.yxmama.com/features209.js"')
+    html = html.replace("src='features209.js'", "src='https://wwd.yxmama.com/features209.js'")
+    if "features209.js" in html.replace("https://wwd.yxmama.com/features209.js", ""):
+        raise SystemExit("features209.js rewrite failed: relative src remains in deployed index.html")
     # 启动页 logo 同理：部署前先把 public/app-icon.png 传到下载服务器，部署副本改写成绝对地址
     html = html.replace('src="app-icon.png"', 'src="https://wwd.yxmama.com/app-icon.png"')
     html = html.replace("src='app-icon.png'", "src='https://wwd.yxmama.com/app-icon.png'")

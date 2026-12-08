@@ -110,7 +110,7 @@ async function getOpenToken(refreshToken) {
 }
 
 // ---- 控车 v3：security key -> PIN 验证码 -> RSA 加密 -> execute -> 轮询 ----
-async function controlExecute({ token, carId, cmd, pin }) {
+async function controlExecute({ token, carId, cmd, pin, temp }) {
   // 1) PIN 验证码
   const pinRes = await postForm(`${INCALL}/app2/api/control/createPinVerifyCode`, form({ token }));
   if (pinRes.code !== 0) throw new Error(pinRes.msg || 'PIN 获取失败');
@@ -122,8 +122,11 @@ async function controlExecute({ token, carId, cmd, pin }) {
   const pubB64 = typeof keyRes.data === 'string' ? keyRes.data : (keyRes.data && (keyRes.data.publicKey || keyRes.data.key)) || '';
   if (!pubB64) throw new Error('公钥获取失败');
 
-  // 3) RSA-OAEP(SHA-256/MGF1) 加密 {pinVerifyCode, cmd, type, pin, wifiPassword}
-  const payload = JSON.stringify({ pinVerifyCode, cmd, type: cmd, pin, wifiPassword: '' });
+  // 3) RSA-OAEP(SHA-256/MGF1) 加密 {pinVerifyCode, cmd, type, pin, wifiPassword[, temperature]}
+  // 2.0.9 B2：空调官方通道（openAir/closeAir）把设定温度放指令 JSON 的 temperature 字段。
+  const pl = { pinVerifyCode, cmd, type: cmd, pin, wifiPassword: '' };
+  if (temp !== undefined && temp !== null) pl.temperature = temp;
+  const payload = JSON.stringify(pl);
   const pubKey = crypto.createPublicKey({ key: Buffer.from(pubB64, 'base64'), format: 'der', type: 'spki' });
   const cipher = crypto.publicEncrypt(
     { key: pubKey, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' },
@@ -280,8 +283,17 @@ module.exports = async (req, res) => {
         return ok(res, { handleStatus: j.data.handleStatus || '', desc: j.data.handleStatusDesc || '' });
       }
       case 'air': {
-        // 空调开关走开放网关：先拿 open_token，再调 car-control（openAir / closeAir）
+        // 2.0.9 B1/B2：空调开关，两个通道。
+        // 开放通道：开放网关 car-control，温度放 mapArgsJson {"temperature": N}（18–32℃）。
+        // 官方通道：v3 control/execute，命令 openAir/closeAir，温度放指令 JSON 的 temperature 字段，要 PIN。
         const cmd = body.open ? 'openAir' : 'closeAir';
+        const temp = (typeof body.temp === 'number' && body.temp >= 18 && body.temp <= 32) ? body.temp : null;
+        if (body.channel === 'official') {
+          if (!body.carId) return fail(res, '未绑定车辆，请先登录');
+          if (!/^\d{4,8}$/.test(body.pin || '')) return fail(res, '请先输入车辆 PIN 码');
+          const r = await controlExecute({ token: body.token, carId: body.carId, cmd, pin: body.pin, temp });
+          return ok(res, r);
+        }
         const ot = await getOpenToken(body.refreshToken || '');
         const openToken = ot.open_token || (ot.data && ot.data.open_token) || '';
         if (!openToken) return fail(res, (ot.data && ot.data.msg) || ot.msg || '换取 open_token 失败', { raw: ot });
@@ -294,12 +306,38 @@ module.exports = async (req, res) => {
             'Content-Type': 'application/json; charset=utf-8',
             'User-Agent': 'okhttp/3.10.0',
           },
-          body: JSON.stringify({ carId: body.carId, mapArgsJson: '{}', senderType: 'APP', cmd }),
+          body: JSON.stringify({ carId: body.carId, mapArgsJson: temp === null ? '{}' : JSON.stringify({ temperature: temp }), senderType: 'APP', cmd }),
         });
         const text = await r.text();
         let jj; try { jj = JSON.parse(text); } catch { jj = { raw: text.slice(0, 300) }; }
         if (jj.code !== 0 && jj.code !== undefined) return fail(res, jj.msg || '空调指令失败', { raw: jj });
         return ok(res, { result: '已下发', raw: jj });
+      }
+      case 'oprec': {
+        // 2.0.9 B7：操作记录。GET /appserver/api/remotecontrol/operation/getOperationByToken（token 参数），
+        // 返回最近 20 条远程指令（tboxCmd/cmdSendTime/handleStatus/resultDesc）。轮询判定与记录页共用。
+        const j = await withRefresh(
+          (t) => getJson(`${INCALL}/appserver/api/remotecontrol/operation/getOperationByToken?token=${encodeURIComponent(t || '')}`),
+          body.token, body.refreshToken
+        );
+        if (j.code !== 0) return fail(res, j.msg || '操作记录读取失败', { raw: j });
+        const d = j.data;
+        return ok(res, { list: Array.isArray(d) ? d : (d && d.list) || [], ...tok(j) });
+      }
+      case 'pano': {
+        // 2.0.9 A6：360 全景照片。POST /appserver/api/file/getMediaFilesByUserIdAndCarId，
+        // 返回车存在云上的照片（360 环视 + 车外拍照），是车端上传到云的历史照片，不是实时拍照。
+        // 参数说明：userId/carId 按现有调用方式传；deviceId 原生层用固定值，这里传前端设备码
+        // （localStorage changan_device_id，稳定不变），若服务端不认需按实测联调为准。
+        const j = await withRefresh(
+          (t) => postForm(
+            `${INCALL}/appserver/api/file/getMediaFilesByUserIdAndCarId`,
+            form({ token: t || '', carId: body.carId || '', userId: body.userId || '', deviceId: body.deviceId || '' })
+          ),
+          body.token, body.refreshToken
+        );
+        if (j.code !== 0) return fail(res, j.msg || '全景照片读取失败', { raw: j });
+        return ok(res, { data: j.data || null, ...tok(j) });
       }
       default:
         return fail(res, '未知 action');
