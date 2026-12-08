@@ -8,6 +8,16 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<!-- 启动页：logo + 应用名 + 副标题，右上倒计时跳过，底部广告位（有启用广告才显示） -->
+<div class="sp" id="splash">
+  <button class="sp-skip" id="splashSkip" type="button">跳过 3 s</button>
+  <div class="sp-mid">
+    <img class="sp-logo" src="app-icon.png" alt="长安远程">
+    <div class="sp-name">长安远程</div>
+    <div class="sp-sub">免费远程控车</div>
+  </div>
+  <div class="sp-ad hidden" id="splashAd"><img id="splashAdImg" alt="广告"></div>
+</div>
 <div id="wallpaper"></div>
 <div class="bg"></div>
 
@@ -244,12 +254,12 @@
         <button class="mini-btn" id="logoutBtn2">退出登录</button>
       </div>
     </div>
+    <div class="set-hd">车辆</div>
+    <div id="carList"><p class="muted">未绑定车辆</p></div>
     <div class="set-hd">设置</div>
     <div class="set-list">
       <div class="set-row" id="settingsRow"><div class="set-txt"><b>设置</b><span>外观、背景、3D 车模、首页布局</span></div></div>
     </div>
-    <div class="set-hd">车辆</div>
-    <div id="carList"><p class="muted">未绑定车辆</p></div>
     <div class="set-hd">关于</div>
     <div class="set-list">
       <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v1.0.8</span></div></div>

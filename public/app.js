@@ -457,13 +457,15 @@
   }
 
   /* ---------- 页面切换 ---------- */
+  // 油量入场动画开关：进首页时置起，下一次 renderStatus 有油量数据就播一次（条与数字从 0 起）
+  var fuelIntroArmed = false;
   function showPane(name) {
     QA('.pane').forEach(function (p) { p.classList.toggle('hidden', p.dataset.pane !== name); });
     QA('#tabbar button').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
     var cm = $('carMenu'); if (cm) hide(cm);
     pullZoom = 0; applyStageFx();
     window.scrollTo(0, 0);
-    if (name === 'status') { showPopup(); refreshStatus(false); if (window.Changan3D) setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 60); }
+    if (name === 'status') { fuelIntroArmed = true; showPopup(); refreshStatus(false); if (window.Changan3D) setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 60); }
     if (name === 'location') loadLocation(false);
     if (name === 'trips') loadTrips();
     if (name === 'track' && trkS.pts.length) trkDraw();
@@ -693,7 +695,12 @@
       homeLayout.actions.forEach(function (id) { var el = $(ACTION_EL[id]); if (el) vis.push(el); });
       vis.forEach(function (el) { el.remove(); });
       vis.forEach(function (el, i) { (i < 3 ? r1 : r2).appendChild(el); });
-      if (div) div.style.display = (r1.children.length && r2.children.length) ? '' : 'none';
+      // 已删的动作必须真正隐藏：只重排可见项会把已删按钮留在原行里（1.0.8 热修）
+      HOME_BLOCKS.actions.forEach(function (id) {
+        var el = $(ACTION_EL[id]);
+        if (el) el.style.display = homeLayout.actions.indexOf(id) !== -1 ? '' : 'none';
+      });
+      if (div) div.style.display = vis.length > 3 ? '' : 'none';
       card.style.display = vis.length ? '' : 'none';
     }
     var mini = document.querySelector('.nb-mini');
@@ -882,6 +889,25 @@
     });
     return b;
   }
+  /* ---------- 油量入场动画：进首页时进度条与数字一起从 0 动到当前值，约 0.6 秒 ----------
+     数字用现成的 rollNum(from=0)，条用 CSS 过渡；两者都是 0.6 秒、同一缓动，视觉上同步。 */
+  function homeVisible() {
+    var p = QS('[data-pane="status"]');
+    return !!p && !p.classList.contains('hidden');
+  }
+  function playFuelIntro(fuelEl, fuelBar, num, pctW) {
+    rollNum(fuelEl, num, 0);
+    if (!fuelBar) return;
+    try {
+      fuelBar.style.transition = 'none';
+      fuelBar.style.width = '0%';
+      void fuelBar.offsetWidth; // 强制重排，让 0% 落实再开过渡，否则直接跳到终值
+      fuelBar.style.transition = '';
+    } catch (e) { fuelBar.style.width = '0%'; }
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () { fuelBar.style.width = pctW + '%'; });
+    });
+  }
   function renderStatus(d) {
     var flat = flatten(d || {});
     var car = currentCar();
@@ -901,17 +927,17 @@
     var tempC = numVal(getField(flat, ['environmentaltemp']));
     // 油量大数字：点切换 % ⇄ L（L 用车端升数 fuelLeftover）；取不到显示未获取，别拿别字段顶
     var fuelEl = $('sFuel'), fuelUnit = $('sFuelUnit'), fuelBar = $('sFuelBar');
-    if (!has) { setNum('sFuel', null); if (fuelUnit) fuelUnit.textContent = '%'; if (fuelBar) fuelBar.style.width = '0%'; }
-    else if (state.fuelMode === 'liter' && !isNaN(fuelL)) {
-      rollNum(fuelEl, fuelL); if (fuelUnit) fuelUnit.textContent = 'L';
-      if (fuelBar) fuelBar.style.width = !isNaN(fuelPct) ? M.max(0, M.min(100, fuelPct)) + '%' : '0%';
-    } else if (!isNaN(fuelPct)) {
-      rollNum(fuelEl, fuelPct); if (fuelUnit) fuelUnit.textContent = '%';
-      if (fuelBar) fuelBar.style.width = M.max(0, M.min(100, fuelPct)) + '%';
-    } else if (!isNaN(fuelL)) {
-      rollNum(fuelEl, fuelL); if (fuelUnit) fuelUnit.textContent = 'L';
-      if (fuelBar) fuelBar.style.width = '0%';
-    } else { setNum('sFuel', null); if (fuelUnit) fuelUnit.textContent = '%'; if (fuelBar) fuelBar.style.width = '0%'; }
+    var fuelNum = null, fuelU = '%', fuelW = 0;
+    if (has) {
+      if (state.fuelMode === 'liter' && !isNaN(fuelL)) { fuelNum = fuelL; fuelU = 'L'; fuelW = !isNaN(fuelPct) ? M.max(0, M.min(100, fuelPct)) : 0; }
+      else if (!isNaN(fuelPct)) { fuelNum = fuelPct; fuelU = '%'; fuelW = M.max(0, M.min(100, fuelPct)); }
+      else if (!isNaN(fuelL)) { fuelNum = fuelL; fuelU = 'L'; fuelW = 0; }
+    }
+    if (fuelUnit) fuelUnit.textContent = fuelU;
+    if (fuelNum === null) { setNum('sFuel', null); if (fuelBar) fuelBar.style.width = '0%'; }
+    else if (fuelIntroArmed && homeVisible()) { playFuelIntro(fuelEl, fuelBar, fuelNum, fuelW); }
+    else { rollNum(fuelEl, fuelNum); if (fuelBar) fuelBar.style.width = fuelW + '%'; }
+    fuelIntroArmed = false;
     // 续航：数字滚动；胎压/油耗/温度：进屏幕时从 0 滚动计数（数据随滚动生长）
     rollNum($('sRangeKm'), !has || isNaN(rangeKm) ? null : rangeKm);
     // 胎压小卡：一个数代表不了四条轮胎——大字只显示正常/异常（200–300 kPa 为正常），
@@ -1775,6 +1801,12 @@
       renderOil(true);
     });
     $('refreshBtn').addEventListener('click', function () { var b = $('refreshBtn'); b.disabled = true; refreshStatus(true); loadLocation(false); loadTrips(); setTimeout(function () { b.disabled = false; }, 1500); });
+    // 启动页：右上跳过、点任意处跳过、点广告只跳链接
+    var sk = $('splashSkip'); if (sk) sk.addEventListener('click', function (e) { e.stopPropagation(); spEnd(); });
+    var sp = $('splash');
+    if (sp) sp.addEventListener('click', function (e) { if (e.target && e.target.id === 'splashAdImg') return; spEnd(); });
+    var sa = $('splashAdImg');
+    if (sa) sa.addEventListener('click', function (e) { e.stopPropagation(); if (spLink) window.open(spLink, '_blank'); });
     var eb = $('editHomeBtn'); if (eb) eb.addEventListener('click', function () { setHomeEditing(!homeEditing); });
     var sr = $('settingsRow'); if (sr) sr.addEventListener('click', function () { showPane('settings'); });
     var sb = $('settingsBackBtn'); if (sb) sb.addEventListener('click', function () { showPane('mine'); });
@@ -1919,9 +1951,53 @@
   var splash = 1;
   function endSplash() { splash = 0; hide($('busyOverlay')); }
   function splashFail() { var b = $('busyOverlay'); show(b); b.textContent = '重试'; b.onclick = function () { location.reload(); }; }
+  /* ---------- 启动页：logo 缩放淡入、标题淡入；倒计时跳过、点任意处跳过；底部广告位 ----------
+     时长与开关走管理后台 /admin/api/splash（默认开、3 秒）；拉取失败用默认，不阻塞启动。
+     倒计时在拉取到配置（或 600ms 超时）后开始；点广告只跳链接，不跳过启动页。 */
+  var spT = null, spLeft = 0, spDone = false, spLink = '';
+  function spEnd() {
+    if (spDone) return; spDone = true;
+    if (spT) { clearInterval(spT); spT = null; }
+    var s = $('splash'); if (s) s.classList.add('hidden');
+  }
+  function spStart(total) {
+    if (spDone) return;
+    var s = $('splash'); if (!s) { spDone = true; return; }
+    s.classList.remove('hidden');
+    spLeft = total;
+    var b = $('splashSkip');
+    if (b) b.textContent = '跳过 ' + spLeft + ' s';
+    if (spT) clearInterval(spT);
+    spT = setInterval(function () {
+      spLeft--;
+      if (spLeft <= 0) { spEnd(); return; }
+      if (b) b.textContent = '跳过 ' + spLeft + ' s';
+    }, 1000);
+  }
+  async function spBoot() {
+    var cfg = null;
+    try {
+      cfg = await Promise.race([fnAdmin('splash'), new Promise(function (r) { setTimeout(function () { r(null); }, 600); })]);
+    } catch (e) {}
+    if (spDone) return;
+    if (cfg && cfg.enabled === false) { spEnd(); return; }
+    var total = (cfg && cfg.duration | 0) || 3;
+    if (total < 1) total = 1; if (total > 10) total = 10;
+    var ad = cfg && cfg.ad;
+    if (ad && ad.image) {
+      var box = $('splashAd'), img = $('splashAdImg');
+      if (box && img) {
+        img.src = ad.image; spLink = ad.link || '';
+        img.onerror = function () { box.classList.add('hidden'); };
+        box.classList.remove('hidden');
+      }
+    }
+    spStart(total);
+  }
   /* ---------- 启动 ---------- */
   function init() {
     bind();
+    spBoot();
     applyHomeLayout();
     applyShow3d();
     applyTheme();
