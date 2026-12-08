@@ -184,9 +184,9 @@ def build_payload():
         raise SystemExit("viewer3d.js rewrite failed: relative src remains in deployed index.html")
     # features209.js 带版本号查询串（?v=212）：Cloudflare 边缘会缓存旧副本，
     # 换 URL 才能让所有用户立刻拿到新文件；下次改 features209.js 时把版本号一起改。
-    html = html.replace('src="features209.js"', 'src="https://wwd.yxmama.com/features209.js?v=212"')
-    html = html.replace("src='features209.js'", "src='https://wwd.yxmama.com/features209.js?v=212'")
-    if "features209.js" in html.replace("https://wwd.yxmama.com/features209.js?v=212", ""):
+    html = html.replace('src="features209.js"', 'src="https://wwd.yxmama.com/features209.js?v=213"')
+    html = html.replace("src='features209.js'", "src='https://wwd.yxmama.com/features209.js?v=213'")
+    if "features209.js" in html.replace("https://wwd.yxmama.com/features209.js?v=213", ""):
         raise SystemExit("features209.js rewrite failed: relative src remains in deployed index.html")
     # 启动页 logo 同理：部署前先把 public/app-icon.png 传到下载服务器，部署副本改写成绝对地址
     html = html.replace('src="app-icon.png"', 'src="https://wwd.yxmama.com/app-icon.png"')

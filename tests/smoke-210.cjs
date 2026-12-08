@@ -1,7 +1,7 @@
-/* 2.1.0 九项冒烟：Node + jsdom 跑真实 public/app.js + features209.js + index.html。
+/* 2.1.2 登录页回退冒烟：Node + jsdom 跑真实 public/app.js + features209.js + index.html。
    覆盖：导航顺序/功能页/卡片流/bottom sheet、控车页删分类标签+删记录按钮、
-   首页删操作记录卡、快捷空调列表布局、6 格验证码+浮动标签+抖动、
-   360 拍照按钮与文案、骨架屏、原始数据中文名、版本号 2.1.0、photograph 白名单。
+   首页删操作记录卡、快捷空调列表布局、单框验证码（无 6 格、无浮动标签）、
+   360 拍照按钮与文案、骨架屏、原始数据中文名、版本号 2.1.2、photograph 白名单。
    运行：node tests/smoke-210.cjs（需 tests/node_modules/jsdom）。 */
 'use strict';
 const fs = require('fs');
@@ -81,7 +81,7 @@ function tabOrder(doc) {
   check('photograph 在 api/changan.js 白名单', API_SRC.includes("'photograph'"));
   check('photograph 在 changan-direct.js 白名单', DIRECT_SRC.includes("'photograph'"));
   check('photograph 在 CMD_LABEL', F209_SRC.includes("photograph: '车外拍照'"));
-  check('版本号 VERSION 2.1.0', APP_SRC.includes("VERSION = '2.1.0'"));
+  check('版本号 VERSION 2.1.2', APP_SRC.includes("VERSION = '2.1.2'"));
   check('styles.css 已删 .ctl-tab', CSS_SRC.indexOf('.ctl-tab') === -1, '仍有 .ctl-tab');
   check('styles.css 导航栏已降透明度', CSS_SRC.includes('--bar: rgba(22, 24, 31, .5)'));
 
@@ -92,11 +92,10 @@ function tabOrder(doc) {
   check('导航里没有 360 tab', !doc.querySelector('#tabbar button[data-tab="pano"]'));
   check('控车页没有分类标签', !doc.getElementById('ctlTabs'));
   check('控车页没有控车记录按钮', !doc.getElementById('ctlRecBtn'));
-  check('登录页没有单个验证码框', !doc.getElementById('codeInput'));
-  const boxes = doc.querySelectorAll('#codeBoxes input');
-  check('验证码 6 格', boxes.length === 6, 'boxes=' + boxes.length);
-  check('第一格 one-time-code', boxes.length && boxes[0].getAttribute('autocomplete') === 'one-time-code');
-  check('手机号浮动标签', !!doc.querySelector('.field.fl label') && doc.querySelector('.field.fl label').textContent === '手机号');
+  check('登录页有单个验证码框', !!doc.getElementById('codeInput'));
+  check('登录页没有 6 格', !doc.getElementById('codeBoxes'));
+  check('验证码框 one-time-code', doc.getElementById('codeInput').getAttribute('autocomplete') === 'one-time-code');
+  check('手机号没有浮动标签', !doc.querySelector('.field.fl label'));
   check('功能页已建', !!doc.querySelector('[data-pane="features"]'));
   check('功能页四张预览卡', ['featAc', 'featPano', 'featOprec', 'featRaw'].every((id) => !!doc.getElementById(id)));
   check('功能页六个入口行', doc.querySelectorAll('.feat-row').length === 6, 'rows=' + doc.querySelectorAll('.feat-row').length);
@@ -105,26 +104,20 @@ function tabOrder(doc) {
   check('骨架屏样式已注入', !!Array.from(doc.querySelectorAll('style')).find((s) => s.textContent.indexOf('@keyframes sksw') !== -1));
   check('关于里有 Lordicon 署名', !!doc.getElementById('lordCredit'));
 
-  // 登录：输错手机号 → 抖动 + 红框 + 提示
+  // 登录：输错手机号 → toast 提示
   const phone = doc.getElementById('phoneInput');
   phone.value = '123';
   doc.getElementById('loginForm').dispatchEvent(new t.window.Event('submit', { bubbles: true, cancelable: true }));
   await sleep(100);
-  check('手机号输错显示错误提示', doc.getElementById('phoneErr').classList.contains('show') && doc.getElementById('phoneErr').textContent.length > 0);
-  check('手机号输错红框抖动', !!doc.querySelector('.field.fl.err'));
+  check('手机号输错 toast 提示', (doc.getElementById('toast').textContent || '').indexOf('请输入 11 位手机号') !== -1, doc.getElementById('toast').textContent);
 
-  // 登录：正确手机号 + 逐格输 6 位 → 自动提交登录
+  // 登录：正确手机号 + 单框输 6 位 → 提交登录进首页
   phone.value = '13800000000';
-  phone.dispatchEvent(new t.window.Event('input', { bubbles: true }));
-  const digits = '123456';
-  for (let i = 0; i < 6; i++) {
-    boxes[i].value = digits[i];
-    boxes[i].dispatchEvent(new t.window.Event('input', { bubbles: true }));
-    await sleep(30);
-  }
+  doc.getElementById('codeInput').value = '123456';
+  doc.getElementById('loginForm').dispatchEvent(new t.window.Event('submit', { bubbles: true, cancelable: true }));
   await sleep(1200);
-  check('6 格输满自动登录进首页', !doc.getElementById('app').classList.contains('hidden'), 'app hidden=' + doc.getElementById('app').classList.contains('hidden'));
-  check('关于显示 2.1.0', doc.getElementById('latestVer').textContent === 'v2.1.0', doc.getElementById('latestVer').textContent);
+  check('单框输 6 位登录进首页', !doc.getElementById('app').classList.contains('hidden'), 'app hidden=' + doc.getElementById('app').classList.contains('hidden'));
+  check('关于显示 2.1.2', doc.getElementById('latestVer').textContent === 'v2.1.2', doc.getElementById('latestVer').textContent);
 
   // 首页：duo 只剩两格、快捷空调列表布局
   const duoIds = Array.from(doc.querySelector('.nb-duo').children).map((e) => e.id).join(',');

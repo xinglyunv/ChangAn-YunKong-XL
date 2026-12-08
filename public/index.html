@@ -23,15 +23,14 @@
 
 <!-- ================= 登录页 ================= -->
 <div id="loginPage" class="page login hidden">
-  <img class="sp-logo" src="app-icon.png" alt="长安远程">
-  <div class="sp-name">长安远程</div>
-  <div class="sp-sub">免费远程控车</div>
+  <div class="logo">长安远程</div>
+  <div class="sub">登录长安车主账号，即可在本机远程控制车辆。</div>
   <form id="loginForm">
-    <div class="field fl"><input id="phoneInput" type="tel" inputmode="numeric" maxlength="11" placeholder=" " autocomplete="tel"><label for="phoneInput">手机号</label></div>
-    <div class="ferr" id="phoneErr"></div>
-    <div class="code-cap"><span>短信验证码</span><button type="button" class="mini" id="sendCodeBtn">获取验证码</button></div>
-    <div class="code6" id="codeBoxes"></div>
-    <div class="ferr" id="codeErr"></div>
+    <div class="field"><input id="phoneInput" type="tel" inputmode="numeric" maxlength="11" placeholder="手机号" autocomplete="tel"></div>
+    <div class="field">
+      <input id="codeInput" type="number" inputmode="numeric" maxlength="6" placeholder="短信验证码" autocomplete="one-time-code">
+      <button type="button" class="mini" id="sendCodeBtn">获取验证码</button>
+    </div>
     <button class="btn" id="loginBtn" type="submit">登录并绑定车辆</button>
   </form>
   <div class="foot">接口经代理转发至长安官方<br>登录态只保存在这台手机上</div>
@@ -262,7 +261,7 @@
     </div>
     <div class="set-hd">关于</div>
     <div class="set-list">
-      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v2.1.1</span></div></div>
+      <div class="set-row"><div class="set-txt"><b>版本</b><span id="latestVer">v2.1.2</span></div></div>
       <div class="set-row" id="thanksRow"><div class="set-txt"><b>鸣谢开发者</b><span>查看</span></div></div>
       <div class="set-row" id="msgsRow"><div class="set-txt"><b>消息中心</b><span>站内信</span></div></div>
       <div class="set-row hidden" id="qqRow"><div class="set-txt"><b id="qqLab">QQ交流群</b><span id="qqNum"></span></div></div>

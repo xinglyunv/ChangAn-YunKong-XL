@@ -8,7 +8,7 @@
   var L=localStorage,M=Math;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '2.1.1';
+  var VERSION = '2.1.2';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -536,68 +536,9 @@
       else tc(btn, n + 's 后重发');
     }, 1000);
   }
-  function fieldErr(which, msg) {
-    var box = which === 'phone' ? ($('phoneInput') || {}).closest ? $('phoneInput').closest('.field') : null : $('codeBoxes');
-    var m = $(which === 'phone' ? 'phoneErr' : 'codeErr');
-    if (m) { m.textContent = msg || ''; m.classList.toggle('show', !!msg); }
-    if (!box) return;
-    box.classList.remove('err');
-    if (msg) { void box.offsetWidth; box.classList.add('err'); }
-  }
-  function codeVal() {
-    var boxes = QA('#codeBoxes input');
-    if (!boxes.length) { var c = $('codeInput'); return c ? c.value.trim() : ''; }
-    var v = '';
-    boxes.forEach(function (b) { v += b.value; });
-    return v;
-  }
-  function buildCodeBoxes() {
-    var wrap = $('codeBoxes'); if (!wrap || wrap.childNodes.length) return;
-    for (var i = 0; i < 6; i++) {
-      (function (idx) {
-        var inp = document.createElement('input');
-        inp.type = 'text'; inp.inputMode = 'numeric'; inp.maxLength = idx === 0 ? 6 : 1;
-        inp.autocomplete = idx === 0 ? 'one-time-code' : 'off';
-        inp.setAttribute('aria-label', '验证码第 ' + (idx + 1) + ' 位');
-        inp.addEventListener('input', function () {
-          fieldErr('code', '');
-          var v = inp.value.replace(/\D/g, '');
-          if (v.length > 1) {
-            for (var j = 0; j < 6; j++) wrap.children[j].value = v[j] || '';
-            var last = wrap.children[Math.min(5, v.length - 1)];
-            if (last) last.focus();
-          } else {
-            inp.value = v.slice(0, 1);
-            if (inp.value && idx < 5) { var nx = wrap.children[idx + 1]; if (nx) nx.focus(); }
-          }
-          if (codeVal().length === 6) setTimeout(function () { if (codeVal().length === 6) doLogin(); }, 250);
-        });
-        inp.addEventListener('keydown', function (e) {
-          if (e.key === 'Backspace' && !inp.value && idx > 0) {
-            var pv = wrap.children[idx - 1];
-            if (pv) { pv.value = ''; pv.focus(); }
-            e.preventDefault();
-          }
-        });
-        inp.addEventListener('paste', function (e) {
-          var cd = e.clipboardData || window.clipboardData;
-          var digits = cd && cd.getData ? String(cd.getData('text') || '').replace(/\D/g, '').slice(0, 6) : '';
-          if (!digits) return;
-          e.preventDefault();
-          for (var j = 0; j < 6; j++) wrap.children[j].value = digits[j] || '';
-          var last = wrap.children[Math.min(5, digits.length - 1)];
-          if (last) last.focus();
-          fieldErr('code', '');
-          if (digits.length === 6) setTimeout(function () { if (codeVal().length === 6) doLogin(); }, 250);
-        });
-        wrap.appendChild(inp);
-      })(i);
-    }
-  }
   async function sendCode() {
     var phone = $('phoneInput').value.trim();
-    if (!/^1\d{10}$/.test(phone)) { fieldErr('phone', '手机号应为 1 开头的 11 位数字'); return; }
-    fieldErr('phone', '');
+    if (!/^1\d{10}$/.test(phone)) { toast('请输入 11 位手机号'); return; }
     var btn = $('sendCodeBtn'); btn.disabled = true;
     try {
       var res = await cc('sendCode', { phone: phone });
@@ -607,13 +548,13 @@
   }
   async function doLogin() {
     var phone = $('phoneInput').value.trim();
-    var code = codeVal();
-    if (!/^1\d{10}$/.test(phone)) { fieldErr('phone', '手机号应为 1 开头的 11 位数字'); return; }
-    if (!/^\d{6}$/.test(code)) { fieldErr('code', '请输入 6 位短信验证码'); return; }
-    var btn = $('loginBtn'); if (btn.disabled) return; btn.disabled = true; tc(btn, '登录中…');
+    var code = $('codeInput').value.trim();
+    if (!/^1\d{10}$/.test(phone)) { toast('请输入 11 位手机号'); return; }
+    if (!/^\d{4,6}$/.test(code)) { toast('请输入短信验证码'); return; }
+    var btn = $('loginBtn'); btn.disabled = true; tc(btn, '登录中…');
     try {
       var res = await cc('login', { phone: phone, code: code });
-      if (!res.ok || !res.token) { fieldErr('code', res.message || '验证码错误，请重试'); return; }
+      if (!res.ok || !res.token) { toast(res.message || '登录失败'); return; }
       saveTokens(res.token, res.refreshToken);
       S.phone = phone; L.setItem(LS.phone, phone);
       toast('登录成功');
@@ -1854,8 +1795,6 @@
   /* ---------- 绑定 ---------- */
   function bind() {
     buildCtlCards();
-    buildCodeBoxes();
-    ae($('phoneInput'), 'input', function () { fieldErr('phone', ''); });
     ae($('sendCodeBtn'), 'click', sendCode);
     ae($('loginForm'), 'submit', function (e) { e.preventDefault(); doLogin(); });
     QA('#tabbar button').forEach(function (b) {
