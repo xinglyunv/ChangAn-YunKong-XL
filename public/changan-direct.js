@@ -73,6 +73,27 @@
   function form(obj) { return new URLSearchParams(obj).toString(); }
   function parseJson(text) { try { return JSON.parse(text); } catch (e) { return { code: -1, msg: '非 JSON 响应', raw: String(text).slice(0, 500) }; } }
 
+  /* 诊断日志小口：只记步骤名、成败、耗时与安全的状态枚举；PIN、pinVerifyCode、
+     RSA 密文、token 绝不进日志。内容先经 CAULOG.scrub 脱敏再记。 */
+  function ulog(cat, msg) {
+    try {
+      var U = window.CAULOG;
+      if (!U || !U.log) return;
+      var m = msg;
+      if (U.scrub) { try { m = U.scrub(m); } catch (e) {} }
+      U.log(cat, m);
+    } catch (e) {}
+  }
+  /* 操作记录失败的诊断详情：返回码 + 报错原文 + 非 JSON 时的前 100 字。
+     只记进日志，不改给用户的提示文案。 */
+  function failDetail(j) {
+    var s = 'code=' + ((j && j.code !== undefined && j.code !== null) ? j.code : '?');
+    var m = (j && (j.msg || j.message)) || '';
+    if (m) s += ' ' + m;
+    if (j && j.code === -1 && j.raw) s += ' raw=' + String(j.raw).slice(0, 100);
+    return s;
+  }
+
   /* ---------- HTTP：优先 CapacitorHttp 原生请求（无 CORS），不可用时用 fetch ----------
      超时保护：CapacitorHttp 在真机上可能永远不返回（登录页“获取验证码”点了没反应
      就是这么卡死的），15 秒没回就当失败，让上层改走代理或报错，绝不无限等。 */
@@ -372,12 +393,40 @@
     return rsaEncryptJs(pubB64, plaintext);
   }
 
+  /* ---------- 控车总时限：PIN+公钥+下发+轮询全程最多 20 秒 ----------
+     wrapControl 再留约 10 秒给操作记录轮询，整单 30 秒封顶。单步 15 秒
+     超时是兜底，总时限才是给用户的承诺。超时分两种：指令还没下发成功
+     是真失败，报“控制超时，请检查网络后重试”，不走代理重试（别重复下发）；
+     已拿到 taskId 说明指令已下发，轮询超时只返回“已下发”，由操作记录
+     确认，别报成硬失败。 */
+  var CTRL_DEADLINE_MS = 20000;
+  var CTRL_TIMEOUT_MSG = '控制超时，请检查网络后重试';
+  function ctrlTimeout() { var e = new Error(CTRL_TIMEOUT_MSG); e._ctrlTimeout = true; return e; }
+  function isCtrlTimeout(e) { return !!e && (e._ctrlTimeout === true || e.message === '请求超时'); }
+  function raceCtrl(p, deadline) {
+    var left = deadline - Date.now();
+    if (left <= 0) return Promise.reject(ctrlTimeout());
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var t = setTimeout(function () { if (!done) { done = true; reject(ctrlTimeout()); } }, left);
+      p.then(function (v) { if (!done) { done = true; clearTimeout(t); resolve(v); } },
+             function (e) { if (!done) { done = true; clearTimeout(t); reject(e); } });
+    });
+  }
+
   /* ---------- 控车 v3：PIN 验证码 -> 公钥 -> RSA 加密 -> execute -> 轮询 ---------- */
   async function controlExecute(p) {
-    var pinRes = await postForm(INCALL + '/app2/api/control/createPinVerifyCode', form({ token: p.token }));
+    var deadline = Date.now() + CTRL_DEADLINE_MS;
+    var t1 = Date.now(), pinRes, keyRes, ex;
+    try { pinRes = await raceCtrl(postForm(INCALL + '/app2/api/control/createPinVerifyCode', form({ token: p.token })), deadline); }
+    catch (e) { ulog('ctrl', 'pin fail ' + (Date.now() - t1) + 'ms' + (isCtrlTimeout(e) ? ' 超时' : '')); throw isCtrlTimeout(e) ? ctrlTimeout() : e; }
+    ulog('ctrl', 'pin ' + (pinRes.code === 0 ? 'ok' : 'fail') + ' ' + (Date.now() - t1) + 'ms');
     if (pinRes.code !== 0) throw new Error(pinRes.msg || 'PIN 获取失败');
     var pinVerifyCode = (typeof pinRes.data === 'string') ? pinRes.data : (pinRes.data && pinRes.data.pinVerifyCode) || '';
-    var keyRes = await getJson(INCALL + '/app2/api/v2/security/key?carId=' + encodeURIComponent(p.carId) + '&moblie=&token=' + encodeURIComponent(p.token));
+    var t2 = Date.now();
+    try { keyRes = await raceCtrl(getJson(INCALL + '/app2/api/v2/security/key?carId=' + encodeURIComponent(p.carId) + '&moblie=&token=' + encodeURIComponent(p.token)), deadline); }
+    catch (e) { ulog('ctrl', 'key fail ' + (Date.now() - t2) + 'ms' + (isCtrlTimeout(e) ? ' 超时' : '')); throw isCtrlTimeout(e) ? ctrlTimeout() : e; }
+    ulog('ctrl', 'key ' + (keyRes.code === 0 ? 'ok' : 'fail') + ' ' + (Date.now() - t2) + 'ms');
     if (keyRes.code !== 0) throw new Error(keyRes.msg || '公钥获取失败');
     var pubB64 = (typeof keyRes.data === 'string') ? keyRes.data : (keyRes.data && (keyRes.data.publicKey || keyRes.data.key)) || '';
     if (!pubB64) throw new Error('公钥获取失败');
@@ -385,19 +434,34 @@
     if (typeof p.temp === 'number' && p.temp >= 18 && p.temp <= 32) pl.temperature = p.temp;
     var payload = JSON.stringify(pl);
     var s = await rsaEncrypt(pubB64, payload);
-    var ex = await postForm(INCALL + '/app2/api/v3/control/execute', form({ carId: p.carId, token: p.token, isNev: '0', s: s }));
+    var t3 = Date.now();
+    try { ex = await raceCtrl(postForm(INCALL + '/app2/api/v3/control/execute', form({ carId: p.carId, token: p.token, isNev: '0', s: s })), deadline); }
+    catch (e) { ulog('ctrl', 'execute fail ' + (Date.now() - t3) + 'ms' + (isCtrlTimeout(e) ? ' 超时' : '')); throw isCtrlTimeout(e) ? ctrlTimeout() : e; }
+    ulog('ctrl', 'execute ' + (ex.code === 0 ? 'ok' : 'fail') + ' ' + (Date.now() - t3) + 'ms');
     if (ex.code !== 0) throw new Error((ex.data && ex.data.msg) || ex.msg || '指令发送失败');
     var taskId = ex.data && ex.data.taskId;
     if (!taskId) return { result: '已下发' };
     for (var i = 0; i < 8; i++) {
+      if (Date.now() >= deadline) { ulog('ctrl', 'poll 超时已下发'); return { result: '已下发', taskId: taskId }; }
       await new Promise(function (r) { setTimeout(r, 500); });
-      var info = await postForm(INCALL + '/api/car/getControlInfo', form({ token: p.token, carId: p.carId, id: taskId, isNev: '0' }));
+      if (Date.now() >= deadline) { ulog('ctrl', 'poll 超时已下发'); return { result: '已下发', taskId: taskId }; }
+      var tp = Date.now(), info;
+      try { info = await raceCtrl(postForm(INCALL + '/api/car/getControlInfo', form({ token: p.token, carId: p.carId, id: taskId, isNev: '0' })), deadline); }
+      catch (e) {
+        if (isCtrlTimeout(e)) { ulog('ctrl', 'poll ' + (i + 1) + ' 超时已下发 ' + (Date.now() - tp) + 'ms'); return { result: '已下发', taskId: taskId }; }
+        ulog('ctrl', 'poll ' + (i + 1) + ' fail ' + (Date.now() - tp) + 'ms');
+        continue;
+      }
       if (info.code === 0 && info.data) {
         var st = info.data.handleStatus;
+        ulog('ctrl', 'poll ' + (i + 1) + ' ' + (st || '无状态') + ' ' + (Date.now() - tp) + 'ms');
         if (st === 'Completed') return { result: '成功', taskId: taskId };
         if (st === 'Failed') throw new Error(info.data.handleStatusDesc || '执行失败');
+      } else {
+        ulog('ctrl', 'poll ' + (i + 1) + ' fail code=' + info.code + ' ' + (Date.now() - tp) + 'ms');
       }
     }
+    ulog('ctrl', 'poll 8 轮未回执已下发');
     return { result: '已下发', taskId: taskId };
   }
   async function controlWithRetry(p, refresh) {
@@ -474,7 +538,7 @@
           var start = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
           var startTime = fmt(start);
           var j8 = await withRefresh(function (t) { return getJson(INCALL + '/appserver/api/car/getControlActionHistory?carId=' + encodeURIComponent(extra.carId || '') + '&pageSize=' + pageSize + '&page=' + page + '&startTime=' + startTime + '&endTime=' + endTime + '&loading=false&toast=false&ErrorAutoProjectile=false&token=' + encodeURIComponent(t || '')); }, token, refresh);
-          if (j8.code !== 0) return fail(j8.msg || '操作记录读取失败', { raw: j8 });
+          if (j8.code !== 0) { ulog('call', 'history fail ' + failDetail(j8)); return fail(j8.msg || '操作记录读取失败', { raw: j8 }); }
           var d8 = j8.data;
           return ok({ list: Array.isArray(d8) ? d8 : (d8 && d8.list) || [], newToken: j8._newToken, newRefreshToken: j8._newRefreshToken });
         }
@@ -513,7 +577,7 @@
         }
         case 'oprec': {
           var j11 = await withRefresh(function (t) { return getJson(INCALL + '/appserver/api/remotecontrol/operation/getOperationByToken?token=' + encodeURIComponent(t || '')); }, token, refresh);
-          if (j11.code !== 0) return fail(j11.msg || '操作记录读取失败', { raw: j11 });
+          if (j11.code !== 0) { ulog('call', 'oprec fail ' + failDetail(j11)); return fail(j11.msg || '操作记录读取失败', { raw: j11 }); }
           var d11 = j11.data;
           return ok({ list: Array.isArray(d11) ? d11 : (d11 && d11.list) || [], newToken: j11._newToken, newRefreshToken: j11._newRefreshToken });
         }
@@ -528,9 +592,16 @@
     } catch (e) {
       var m = e.message || '请求失败';
       if (looksExpired(m)) return fail('登录已过期，请重新登录', { relogin: true });
+      // 控车定时超时是已定论的失败：不定 net，app.js 不再改走代理重试，
+      // 避免重复下发同一条指令，也避免再拖 15 秒。
+      if (e && e._ctrlTimeout) return fail(m);
       return fail(m, { net: true });
     }
   }
 
   window.ChanganDirect = direct;
+
+  /* 测试用：覆盖控车总时限（毫秒）与读取当前值，生产代码不调用。 */
+  direct._testSetCtrlDeadline = function (ms) { if (ms > 0) CTRL_DEADLINE_MS = ms; };
+  direct._testGetCtrlDeadline = function () { return CTRL_DEADLINE_MS; };
 })();

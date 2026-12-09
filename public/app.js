@@ -8,7 +8,7 @@
   var L=localStorage,M=Math;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '2.1.5';
+  var VERSION = '2.1.6';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。

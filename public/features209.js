@@ -19,6 +19,19 @@
   function LSset(k, v) { try { L.setItem(k, v); } catch (e) {} }
   function setText(id, v) { var el = $(id); if (el) el.textContent = v; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  /* 控车整单总时限 30 秒：controlExecute 占约 20 秒，操作记录轮询占剩余约 10 秒。
+     超时时以 _raceTimeout 标记拒绝，底层请求继续跑但不再等它，绝不让界面转圈几分钟。 */
+  var CTRL_TOTAL_MS = 30000;
+  var CTRL_TIMEOUT_MSG = '控制超时，请检查网络后重试';
+  function raceMs(p, ms) {
+    if (ms <= 0) { var e0 = new Error('timeout'); e0._raceTimeout = true; return Promise.reject(e0); }
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var t = setTimeout(function () { if (!done) { done = true; var e = new Error('timeout'); e._raceTimeout = true; reject(e); } }, ms);
+      p.then(function (v) { if (!done) { done = true; clearTimeout(t); resolve(v); } },
+             function (e) { if (!done) { done = true; clearTimeout(t); reject(e); } });
+    });
+  }
   var toastTimer = null;
   function toast(msg) {
     var t = $('toast'); if (!t) return;
@@ -326,14 +339,15 @@
   }
   function recStatus(rec) { return rec.handleStatus || rec.status || rec.state || ''; }
   function recDesc(rec) { return rec.resultDesc || rec.desc || rec.result || rec.handleStatusDesc || ''; }
-  async function waitRecord(cmd, t0) {
+  async function waitRecord(cmd, t0, deadline) {
     var target = normCmd(cmd);
     var label = CMD_LABEL[cmd] || '';
     var fails = 0;
     var end = Date.now() + 15000;
+    if (deadline && deadline < end) end = deadline;
     while (Date.now() < end) {
       var res = null;
-      try { res = await CA.call('oprec', { carId: CA.st.carId }); } catch (e) { res = null; }
+      try { res = await raceMs(CA.call('oprec', { carId: CA.st.carId }), end - Date.now()); } catch (e) { res = null; }
       if (!res || !res.ok || !Array.isArray(res.list)) {
         fails++;
         if (fails >= 2) return null;
@@ -354,7 +368,8 @@
           }
         }
       }
-      await sleep(700);
+      var left = end - Date.now();
+      if (left > 0) await sleep(left < 700 ? left : 700);
     }
     return 'timeout';
   }
@@ -398,11 +413,15 @@
     var cmd = extra.cmd;
     var label = CMD_LABEL[cmd] || cmd;
     var t0 = Date.now();
+    var deadline = t0 + CTRL_TOTAL_MS;
     var res;
-    try { res = await CA.call('control', extra, { _w: 1 }); }
-    catch (e) { res = { ok: false, message: e.message || '执行失败' }; }
+    try { res = await raceMs(CA.call('control', extra, { _w: 1 }), deadline - Date.now()); }
+    catch (e) {
+      if (e && e._raceTimeout) res = { ok: false, message: CTRL_TIMEOUT_MSG };
+      else res = { ok: false, message: (e && e.message) || '执行失败' };
+    }
     if (!res.ok) return res;
-    var rec = await waitRecord(cmd, t0);
+    var rec = await waitRecord(cmd, t0, deadline);
     if (rec === 'timeout' || rec === null) { speak(label + '已下发'); return res; }
     if (rec.ok) { res._verdict = '成功'; res._verdictOk = true; speak(label + '成功'); }
     else { res._verdict = rec.reason; res._verdictOk = false; speak(label + '失败'); }
@@ -1830,6 +1849,7 @@
   /* ---------- 挂载 ---------- */
   window.CA209 = {
     wrapCall: wrapCall,
+    waitRecord: waitRecord,
     fuelSrc: fuelSrc,
     tempDisp: tempDisp,
     onStatus: onStatus,
@@ -1838,7 +1858,9 @@
     onTrips: onTrips,
     tabTo: tabTo,
     scrollFx: scrollFx,
-    pullFx: pullFx
+    pullFx: pullFx,
+    _testSetCtrlTotal: function (ms) { if (ms > 0) CTRL_TOTAL_MS = ms; },
+    _testGetCtrlTotal: function () { return CTRL_TOTAL_MS; }
   };
   function init() {
     safe(buildCss);

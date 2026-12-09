@@ -81,7 +81,7 @@ function tabOrder(doc) {
   check('photograph 在 api/changan.js 白名单', API_SRC.includes("'photograph'"));
   check('photograph 在 changan-direct.js 白名单', DIRECT_SRC.includes("'photograph'"));
   check('photograph 在 CMD_LABEL', F209_SRC.includes("photograph: '车外拍照'"));
-  check('版本号 VERSION 2.1.5', APP_SRC.includes("VERSION = '2.1.5'"));
+  check('版本号 VERSION 2.1.5', APP_SRC.includes("VERSION = '2.1.6'"));
   check('styles.css 已删 .ctl-tab', CSS_SRC.indexOf('.ctl-tab') === -1, '仍有 .ctl-tab');
   check('styles.css 导航栏已降透明度', CSS_SRC.includes('--bar: rgba(22, 24, 31, .5)'));
 
@@ -117,7 +117,7 @@ function tabOrder(doc) {
   doc.getElementById('loginForm').dispatchEvent(new t.window.Event('submit', { bubbles: true, cancelable: true }));
   await sleep(1200);
   check('单框输 6 位登录进首页', !doc.getElementById('app').classList.contains('hidden'), 'app hidden=' + doc.getElementById('app').classList.contains('hidden'));
-  check('关于显示 2.1.5', doc.getElementById('latestVer').textContent === 'v2.1.5', doc.getElementById('latestVer').textContent);
+  check('关于显示 2.1.6', doc.getElementById('latestVer').textContent === 'v2.1.6', doc.getElementById('latestVer').textContent);
 
   // 首页：duo 只剩两格、快捷空调列表布局
   const duoIds = Array.from(doc.querySelector('.nb-duo').children).map((e) => e.id).join(',');

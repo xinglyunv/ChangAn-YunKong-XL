@@ -245,7 +245,7 @@ async function partB() {
     check('上报 只报一次', reps.length === 1, 'calls=' + reps.length);
     const b = reps[0] && reps[0].body;
     check('上报 体正确（phone/carId/deviceId/appVersion）',
-      !!b && b.phone === '13800000000' && b.carId === 'c1' && typeof b.deviceId === 'string' && b.deviceId.length > 0 && b.appVersion === '2.1.5',
+      !!b && b.phone === '13800000000' && b.carId === 'c1' && typeof b.deviceId === 'string' && b.deviceId.length > 0 && b.appVersion === '2.1.6',
       JSON.stringify(b));
     const leaked = t.env.calls.filter((c) => c.url.indexOf('app-login') === -1 &&
       (c.url.indexOf('13800000000') !== -1 || JSON.stringify(c.body || {}).indexOf('13800000000') !== -1));
