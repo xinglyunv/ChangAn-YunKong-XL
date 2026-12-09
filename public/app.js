@@ -8,7 +8,7 @@
   var L=localStorage,M=Math;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '2.1.3';
+  var VERSION = '2.1.4';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -133,11 +133,37 @@
   function failToast(m) { if (L.getItem('changan_fail_toast') !== '0') toast(m); }
 
   function saveTokens(token, refresh) {
-    if (token) { S.token = token; L.setItem(LS.token, token); }
-    if (refresh) { S.refreshToken = refresh; L.setItem(LS.refresh, refresh); }
+    if (token) { S.token = token; L.setItem(LS.token, token); prefsSet(LS.token, token); }
+    if (refresh) { S.refreshToken = refresh; L.setItem(LS.refresh, refresh); prefsSet(LS.refresh, refresh); }
   }
   function applyNewTokens(res) {
     if (res && (res.newToken || res.newRefreshToken)) saveTokens(res.newToken || null, res.newRefreshToken || null);
+  }
+  // 原生刷新会直接写 localStorage（成功后抛网络错时回传里没带新 token），内存态 S
+  // 就会拿着已作废的旧 RT 去调代理。每次原生调用后都从本地存储同步一次 S，绝不让
+  // 代理拿到已作废的 refresh token。
+  function syncS() { var t = L.getItem(LS.token), r = L.getItem(LS.refresh); if (t) S.token = t; if (r) S.refreshToken = r; }
+  // Preferences（iOS 落 UserDefaults）镜像：防 localStorage 被清。只在原生环境有插件时用。
+  function prefs() { try { var P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Preferences; return (P && P.get && P.set) ? P : null; } catch (e) { return null; } }
+  function prefsSet(k, v) { var P = prefs(); if (!P) return; try { P.set({ key: k, value: String(v) }).catch(function () {}); } catch (e) {} }
+  async function restorePrefs() {
+    try {
+      var P = prefs(); if (!P || L.getItem(LS.token)) return;
+      var ks = [LS.token, LS.refresh, 'changan_token_exp'];
+      for (var i = 0; i < ks.length; i++) { var r = await P.get({ key: ks[i] }); if (r && r.value) L.setItem(ks[i], r.value); }
+      syncS();
+    } catch (e) {}
+  }
+  function saveExp(s) { try { if (s && s > 0) { var v = String(Date.now() + s * 1000); L.setItem('changan_token_exp', v); prefsSet('changan_token_exp', v); } } catch (e) {} }
+  function nearExp() { try { var v = parseInt(L.getItem('changan_token_exp') || '', 10); return !!v && Date.now() > v - 6e5; } catch (e) { return false; } }
+  // 启动/回前台先刷后调：token 已过期或快过期时，先等一次刷新完成再调接口，
+  // 别让首个接口拿着过期 token 去撞，也别让并行调用各刷一次。
+  async function ensureFresh() {
+    if (!S.token || !S.refreshToken || !nearExp()) return;
+    try {
+      if (window.ChanganDirect) { await window.ChanganDirect('refresh', {}); syncS(); }
+      else await refreshTokensH5();
+    } catch (e) {}
   }
   // H5 刷新单飞：并发调用共享同一次刷新，不让旧 refresh_token 被重复消费。
   // 主动刷新只做在原生模块（changan-direct.js，不在 H5 包体内）；H5 靠
@@ -147,7 +173,7 @@
     if (rF) return rF;
     var p = fetch(apiUrl('/api/changan'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'refresh', refreshToken: S.refreshToken }) })
       .then(function (r) { return r.json(); })
-      .then(function (j) { if (j.ok && j.token) { saveTokens(j.token, j.refreshToken); return true; } return false; })
+      .then(function (j) { if (j.ok && j.token) { saveTokens(j.token, j.refreshToken); saveExp(j.expiresIn); return true; } return false; })
       .catch(function () { return false; });
     rF = p;
     var c = function () { if (rF === p) rF = null; };
@@ -174,7 +200,9 @@
     }
     // 直连明确成功、或服务端给了明确业务错误（ok:false 且无 net 标记）时直接返回；
     // d 为空或 d.net（直连网络层失败：超时/断网）时改走下面代理重试。
-    if (window.ChanganDirect) { var C = window.ChanganDirect; var d = await C(action, extra); if (d && !d.net) { applyNewTokens(d); if (d.relogin) sessionExpired(); return d; } }
+    // 原生调用后先同步内存态：原生刷新直接写了 localStorage，S 里还是旧 RT，
+    // 代理再拿旧 RT 去刷会被长安拒绝。
+    if (window.ChanganDirect) { var C = window.ChanganDirect; var d = await C(action, extra); syncS(); if (d && !d.net) { applyNewTokens(d); if (d.relogin) sessionExpired(); return d; } }
     var body = Object.assign({ action: action }, extra || {});
     if (S.token) body.token = S.token;
     if (S.refreshToken && action !== 'sendCode' && action !== 'login') body.refreshToken = S.refreshToken;
@@ -184,11 +212,18 @@
       res = await r.json();
     } catch (e) { throw new Error('网络请求失败'); }
     applyNewTokens(res);
+    if (action === 'refresh' && res.ok && res.token) saveTokens(res.token, res.refreshToken);
+    if (!res.ok && /网络请求失败|Network|timeout|fetch failed/i.test(res.message || '')) res.net = true;
     if (!res.ok && !opts._retried && S.refreshToken && !/请重新登录/.test(res.message || '') && /过期|失效|token|invalid|expired|登录/i.test(res.message || '')) {
       if (await refreshTokensH5()) return cc(action, extra, { _retried: true });
     }
-    // 刷新也救不回来的过期：清掉旧 token，回登录页重登，不再反复刷。
-    if (!res.ok && /请重新登录/.test(res.message || '')) { try { sessionExpired(); } catch (e) {} }
+    // 刷新也救不回来的过期才清 token 回登录页；但要先排除一种假死：原生可能刚刷出
+    // 新凭证（本地已有新 RT），那是代理拿旧 RT 被拒，不是真死——用新凭证重试一次。
+    if (!res.ok && /请重新登录/.test(res.message || '')) {
+      syncS();
+      if (!opts._retried && S.refreshToken && S.refreshToken !== body.refreshToken) return cc(action, extra, { _retried: true });
+      try { sessionExpired(); } catch (e) {}
+    }
     return res;
   }
   function deviceId() {
@@ -556,13 +591,14 @@
       var res = await cc('login', { phone: phone, code: code });
       if (!res.ok || !res.token) { toast(res.message || '登录失败'); return; }
       saveTokens(res.token, res.refreshToken);
+      saveExp(res.expiresIn);
       S.phone = phone; L.setItem(LS.phone, phone);
       toast('登录成功');
       await loadCars();
     } catch (e) { toast(e.message || '登录失败'); }
     finally { btn.disabled = false; tc(btn, '登录并绑定车辆'); }
   }
-  function wipeLogin() { ['changan_token', 'changan_refresh', 'changan_phone', 'changan_token_exp'].forEach(function (k) { L.removeItem(k); }); }
+  function wipeLogin() { var P = prefs(); ['changan_token', 'changan_refresh', 'changan_phone', 'changan_token_exp'].forEach(function (k) { L.removeItem(k); try { if (P && P.remove) P.remove({ key: k }).catch(function () {}); } catch (e) {} }); }
   function logout() {
     fnBye();
     wipeLogin();
@@ -1789,7 +1825,7 @@
 
   /* ---------- 回前台刷新：切后台超 5 分钟回来静默刷车况+定位；PIN/确认弹层打开时不刷 ---------- */
   var hidAt=0;
-  function backFg(){if(hidAt&&Date.now()-hidAt>3e5){hidAt=0;if(S.token&&S.carId&&!QS('.modal:not(.hidden)')){rS(false);loadLocation(false)}}}
+  function backFg(){if(hidAt&&Date.now()-hidAt>3e5){hidAt=0;if(S.token&&S.carId&&!QS('.modal:not(.hidden)')){ensureFresh().then(function(){rS(false);loadLocation(false);})}}}
   ae(document, 'visibilitychange',function(){if(document.hidden)hidAt=Date.now();else backFg()});
   ae(window, 'pageshow',backFg);
   /* ---------- 绑定 ---------- */
@@ -2020,7 +2056,7 @@
   // 2.0.9 桥：features209.js 经此调 App 内部（state / 调接口 / 切页 / 车型识别 / 刷新车况 / 空调开关）。
   window.CA = { st: S, call: cc, pane: sP, key: carModelKeyOf, rf: rS, rs: renderStatus, ta: toggleAir, ap: askPinP };
   /* ---------- 启动 ---------- */
-  function init() {
+  async function init() {
     bind();
     spBoot();
     applyHomeLayout();
@@ -2030,7 +2066,8 @@
     applyWallpaper();
     rA();
     fnInit();
-    if (S.token) { loadCars(); } else { setLoggedIn(false); endSplash(); }
+    await restorePrefs();
+    if (S.token) { await ensureFresh(); loadCars(); } else { setLoggedIn(false); endSplash(); }
     setTimeout(function () { if (!splash) return; if (S.token) { if (netDown) netWait(); } else { endSplash(); setLoggedIn(false); } }, 9e3);
   }
   if (document.readyState === 'loading') ae(document, 'DOMContentLoaded', init);

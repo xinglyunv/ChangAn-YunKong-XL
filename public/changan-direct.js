@@ -28,10 +28,44 @@
 
   function getToken() { try { return localStorage.getItem(LS_TOKEN) || ''; } catch (e) { return ''; } }
   function getRefresh() { try { return localStorage.getItem(LS_REFRESH) || ''; } catch (e) { return ''; } }
+  /* token 存到 Capacitor Preferences（iOS 落 UserDefaults），防 WebView localStorage
+     被系统清掉。localStorage 仍是主存（同步读写、热路径不改）；Preferences 只做
+     镜像备份 + 启动恢复。插件不存在时静默回落到只用 localStorage。 */
+  function prefsPlugin() {
+    try { var P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Preferences; return (P && P.get && P.set) ? P : null; } catch (e) { return null; }
+  }
+  function prefsSet(k, v) {
+    var P = prefsPlugin();
+    if (!P) return;
+    try { P.set({ key: k, value: String(v) }).catch(function () {}); } catch (e) {}
+  }
+  function prefsClear(k) {
+    var P = prefsPlugin();
+    if (!P) return;
+    try { if (P.remove) P.remove({ key: k }).catch(function () {}); else P.set({ key: k, value: '' }).catch(function () {}); } catch (e) {}
+  }
+  var prefsRestored = false;
+  async function prefsRestore() {
+    if (prefsRestored) return;
+    prefsRestored = true;
+    var P = prefsPlugin();
+    if (!P) return;
+    try {
+      if (getToken()) return; // 本地已有，不用恢复
+      var r = await P.get({ key: LS_TOKEN });
+      if (r && r.value) {
+        saveTokens(r.value, null);
+        var r2 = await P.get({ key: LS_REFRESH });
+        if (r2 && r2.value) saveTokens(null, r2.value);
+        var r3 = await P.get({ key: LS_EXP });
+        if (r3 && r3.value) { try { localStorage.setItem(LS_EXP, r3.value); } catch (e) {} }
+      }
+    } catch (e) {}
+  }
   function saveTokens(token, refresh) {
     try {
-      if (token) localStorage.setItem(LS_TOKEN, token);
-      if (refresh) localStorage.setItem(LS_REFRESH, refresh);
+      if (token) { localStorage.setItem(LS_TOKEN, token); prefsSet(LS_TOKEN, token); }
+      if (refresh) { localStorage.setItem(LS_REFRESH, refresh); prefsSet(LS_REFRESH, refresh); }
     } catch (e) {}
   }
   function ok(data) { var r = { ok: true }; for (var k in data) r[k] = data[k]; return r; }
@@ -101,7 +135,7 @@
      没它就没法提前刷新，只能等 code==2 再抢刷。 */
   var LS_EXP = 'changan_token_exp';
   function saveExpiry(sec) {
-    try { if (sec && sec > 0) localStorage.setItem(LS_EXP, String(Date.now() + sec * 1000)); } catch (e) {}
+    try { if (sec && sec > 0) { var v = String(Date.now() + sec * 1000); localStorage.setItem(LS_EXP, v); prefsSet(LS_EXP, v); } } catch (e) {}
   }
   function isNearExpiry() {
     try {
@@ -131,18 +165,31 @@
     return p;
   }
   async function withRefresh(fn, token, refreshTokenValue) {
-    var tk = token, rt = refreshTokenValue;
+    var tk = token, rt = refreshTokenValue, pTk = null, pRt = null;
     // 快过期先主动刷新（单飞），别等到 code==2 再抢刷
     if (tk && rt && isNearExpiry()) {
       var r0 = await refreshShared(rt);
       if (r0 && r0.code === 0 && r0.data && r0.data.access_token) {
         tk = r0.data.access_token;
         if (r0.data.refresh_token) rt = r0.data.refresh_token;
+        pTk = tk; pRt = rt; // 主动刷新的新凭证要带回上层，否则内存态还拿着已作废的旧 RT
       }
       // 主动刷新失败/断网：继续用旧 token 调接口，由下面的 reactive 逻辑处理
     }
     var j = await fn(tk);
     if (j && isExpired(j) && rt) {
+      // 并发调用可能已刷出新凭证：先读本地最新值，别拿已作废的旧 RT 再刷一次
+      var curTk = getToken(), curRt = getRefresh();
+      if (curTk && curTk !== tk) {
+        var j2 = await fn(curTk);
+        if (j2 && !isExpired(j2)) {
+          j2._newToken = curTk;
+          if (curRt) j2._newRefreshToken = curRt;
+          return j2;
+        }
+        j = j2;
+      }
+      if (curRt) rt = curRt;
       var r = await refreshShared(rt);
       if (r && r._netErr) throw new Error('网络请求失败');
       if (r && r.code === 0 && r.data && r.data.access_token) {
@@ -155,12 +202,26 @@
         // 已经保存，下次调用会再试；只有刷新本身失败才算会话死亡。
         return j;
       }
+      // 反应式刷新被拒：主动刷新的旧值已被更新的刷新取代，别再带回
+      pTk = null; pRt = null;
     }
     if (j && isExpired(j)) {
+      // 最后一道防线：并发刷新可能刚存了新凭证，再试一次新 token，别急着判死刑
+      var curTk2 = getToken();
+      if (curTk2 && curTk2 !== tk) {
+        var j3 = await fn(curTk2);
+        if (j3 && !isExpired(j3)) {
+          j3._newToken = curTk2;
+          var curRt2 = getRefresh();
+          if (curRt2) j3._newRefreshToken = curRt2;
+          return j3;
+        }
+      }
       j = Object.assign({}, j, { code: 2, msg: '登录已过期，请重新登录', relogin: true });
       delete j._newToken;
       delete j._newRefreshToken;
     }
+    if (pTk && j && !j._newToken) { j._newToken = pTk; if (pRt) j._newRefreshToken = pRt; }
     return j;
   }
   async function getOpenToken(rt) {
@@ -351,6 +412,7 @@
   /* ---------- action 分发：返回体与 /api/changan 代理同形 ---------- */
   async function direct(action, extra) {
     extra = extra || {};
+    await prefsRestore(); // localStorage 被清过时，从 Preferences 恢复凭证
     var token = getToken(), refresh = getRefresh();
     try {
       switch (action) {

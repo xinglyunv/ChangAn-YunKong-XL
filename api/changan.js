@@ -65,7 +65,12 @@ function isExpired(j) {
 async function withRefresh(fn, token, refreshTokenValue) {
   let j = await fn(token);
   if (j && isExpired(j) && refreshTokenValue) {
-    const r = await refreshToken(refreshTokenValue);
+    // 刷新本身网络失败（抛错、或网关回了非 JSON）：这是网络问题不是 token 死了，
+    // 返回网络错误让前端重试，绝不能写成“请重新登录”把登录态清掉。
+    let r = null, rNet = false;
+    try { r = await refreshToken(refreshTokenValue); } catch (e) { rNet = true; }
+    if (r && r.code === -1) rNet = true;
+    if (rNet) return { code: -1, msg: '网络请求失败', _netErr: true };
     if (r && r.code === 0 && r.data && r.data.access_token) {
       const nt = r.data.access_token;
       j = await fn(nt);
