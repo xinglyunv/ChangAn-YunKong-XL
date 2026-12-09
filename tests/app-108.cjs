@@ -55,7 +55,7 @@ function fakeStore(initial) {
 function buildPure(store) {
   const names = ['flatten', 'pick', 'getField', 'numVal', 'isOpen', 'detectModelKey', 'carModelKeyOf', 'bodyVal', 'readBody', 'normalizeHomeLayout', 'loadHomeLayout', 'saveHomeLayout', 'show3dEnabled'];
   const vars = ['BODY_FIELDS', 'HOME_BLOCKS', 'SERIES_CODE_FIELDS', 'CAR_MODEL_KEYS'];
-  const prelude = 'var L = __store; var LS = { layout: "changan_home_layout", show3d: "changan_show3d" };\n';
+  const prelude = 'var L = __store; var LS = { layout: "changan_home_layout", show3d: "changan_show3d" };\nvar ST = String, OB = "object", JS = JSON.stringify;\n';
   const body = vars.map((v) => extractVar(APP_SRC, v)).join('\n') + '\n' +
     names.map((n) => extractFn(APP_SRC, n)).join('\n') +
     '\nreturn { ' + names.join(', ') + ' };';
@@ -245,7 +245,7 @@ async function partB() {
     check('上报 只报一次', reps.length === 1, 'calls=' + reps.length);
     const b = reps[0] && reps[0].body;
     check('上报 体正确（phone/carId/deviceId/appVersion）',
-      !!b && b.phone === '13800000000' && b.carId === 'c1' && typeof b.deviceId === 'string' && b.deviceId.length > 0 && b.appVersion === '2.1.6',
+      !!b && b.phone === '13800000000' && b.carId === 'c1' && typeof b.deviceId === 'string' && b.deviceId.length > 0 && b.appVersion === '2.1.7',
       JSON.stringify(b));
     const leaked = t.env.calls.filter((c) => c.url.indexOf('app-login') === -1 &&
       (c.url.indexOf('13800000000') !== -1 || JSON.stringify(c.body || {}).indexOf('13800000000') !== -1));

@@ -177,6 +177,13 @@ def _min_userlog(text):
     return minify_text("public/userlog.js", text)
 
 
+def _min_tokenvault(text):
+    """下载服务器用的 tokenvault.js 副本：与部署包同版本 minify。
+    H5 部署包里不带 tokenvault.js（改走 https://wwd.yxmama.com/tokenvault.js），
+    但下载服务器上的那份仍由这段逻辑产出（部署前先传同版本文件到下载服务器）。"""
+    return minify_text("public/tokenvault.js", text)
+
+
 def build_payload():
     """Build the deployment JSON (minified) and return (args, payload_bytes).
     viewer3d.js 不在部署文件清单里：index.html 里的相对引用在部署副本中改写成
@@ -189,11 +196,11 @@ def build_payload():
     html = html.replace("src='viewer3d.js'", "src='https://wwd.yxmama.com/viewer3d.js'")
     if "viewer3d.js" in html.replace("https://wwd.yxmama.com/viewer3d.js", ""):
         raise SystemExit("viewer3d.js rewrite failed: relative src remains in deployed index.html")
-    # features209.js 带版本号查询串（?v=214）：Cloudflare 边缘会缓存旧副本，
+    # features209.js 带版本号查询串（?v=215）：Cloudflare 边缘会缓存旧副本，
     # 换 URL 才能让所有用户立刻拿到新文件；下次改 features209.js 时把版本号一起改。
-    html = html.replace('src="features209.js"', 'src="https://wwd.yxmama.com/features209.js?v=214"')
-    html = html.replace("src='features209.js'", "src='https://wwd.yxmama.com/features209.js?v=214'")
-    if "features209.js" in html.replace("https://wwd.yxmama.com/features209.js?v=214", ""):
+    html = html.replace('src="features209.js"', 'src="https://wwd.yxmama.com/features209.js?v=215"')
+    html = html.replace("src='features209.js'", "src='https://wwd.yxmama.com/features209.js?v=215'")
+    if "features209.js" in html.replace("https://wwd.yxmama.com/features209.js?v=215", ""):
         raise SystemExit("features209.js rewrite failed: relative src remains in deployed index.html")
     # 启动页 logo 同理：部署前先把 public/app-icon.png 传到下载服务器，部署副本改写成绝对地址
     html = html.replace('src="app-icon.png"', 'src="https://wwd.yxmama.com/app-icon.png"')
@@ -206,6 +213,12 @@ def build_payload():
     html = html.replace("src='userlog.js'", "src='https://wwd.yxmama.com/userlog.js?v=1'")
     if "userlog.js" in html.replace("https://wwd.yxmama.com/userlog.js?v=1", ""):
         raise SystemExit("userlog.js rewrite failed: relative src remains in deployed index.html")
+    # tokenvault.js 同 userlog.js 模式外链：部署前先把同版本 minified 副本传到
+    # 下载服务器，否则 H5 部署后保活模块加载不到。版本号 ?v=1，改 tokenvault.js 时一起改。
+    html = html.replace('src="tokenvault.js"', 'src="https://wwd.yxmama.com/tokenvault.js?v=1"')
+    html = html.replace("src='tokenvault.js'", "src='https://wwd.yxmama.com/tokenvault.js?v=1'")
+    if "tokenvault.js" in html.replace("https://wwd.yxmama.com/tokenvault.js?v=1", ""):
+        raise SystemExit("tokenvault.js rewrite failed: relative src remains in deployed index.html")
     # changan-direct.js 是原生专用的直连模块，H5 部署包里根本没有这个文件：
     # 留着标签每次打开 H5 都会 404（Vercel 回 "The page could not be found"，
     # 疑似部署版 SyntaxError: Unexpected identifier 'page' 的来源），还白白多一次请求。

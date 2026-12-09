@@ -164,6 +164,10 @@
       return !!v && Date.now() > v - 600000; // 10 分钟内过期就算快过期
     } catch (e) { return false; }
   }
+  /* 2.1.7 服务端代保活开着时，本地绝不刷新：服务器定时刷同一个
+     refresh_token，本地再刷会互相作废。开关只读 localStorage 标记，
+     tokenvault.js 没加载到时标记一定是关的，按原来逻辑走。 */
+  function vaultOn() { try { return localStorage.getItem('changan_vault_on') === '1'; } catch (e) { return false; } }
   /* 刷新单飞：并发调用共享同一次刷新。旧 refresh_token 一旦被消费就失效，
      多路并行各刷一次会互相作废，只剩一个能活——启动时车况/定位/行程三路
      并行正好撞上这个坑，表现为“打开 App 没多久就得重登”。 */
@@ -191,6 +195,9 @@
   }
   async function withRefresh(fn, token, refreshTokenValue) {
     var tk = token, rt = refreshTokenValue, pTk = null, pRt = null;
+    // vault 开着：过期响应原样返回，app.js cc0 去走 vault 取 token 重试，
+    // 这里绝不本地刷新（主动与反应式都跳过）。
+    if (vaultOn()) return fn(tk);
     // 快过期先主动刷新（单飞），别等到 code==2 再抢刷
     if (tk && rt && isNearExpiry()) {
       var r0 = await refreshShared(rt);
@@ -469,6 +476,7 @@
       return await controlExecute(p);
     } catch (e) {
       if (refresh && looksExpired(e.message || '')) {
+        if (vaultOn()) throw e; // vault 开着不本地刷，过期由 app.js cc0 走 vault 重试
         var r = await refreshShared(refresh); // 单飞共享，refreshShared 里已存新 token
         if (r && r.code === 0 && r.data && r.data.access_token) {
           return await controlExecute({ token: r.data.access_token, carId: p.carId, cmd: p.cmd, pin: p.pin, temp: p.temp });
@@ -499,6 +507,7 @@
           return ok({ token: j1.data.access_token, refreshToken: j1.data.refresh_token || '', expiresIn: j1.data.expires_in || 0, phone: extra.phone });
         }
         case 'refresh': {
+          if (vaultOn()) return fail('服务端保活已开启，本地刷新已停用');
           var j2 = await refreshShared(extra.refreshToken || refresh);
           if (j2.code !== 0 || !j2.data || !j2.data.access_token) return fail((j2.data && j2.data.msg) || j2.msg || '刷新 token 失败', { raw: j2 });
           saveTokens(j2.data.access_token, j2.data.refresh_token || refresh);

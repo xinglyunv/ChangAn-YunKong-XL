@@ -1024,6 +1024,24 @@
     modelBtn.addEventListener('click', function () { CA.pane('model'); });
     modelRow.appendChild(modelBtn);
     l1.appendChild(modelRow);
+    hd('登录保活');
+    var lV = list();
+    var vRow = mkRow('服务端保活登录', '打开后，登录凭证会加密存在服务器上，服务器定时帮你刷新，App 关多久都不会掉登录；关闭后服务器会删掉凭证');
+    var vBtn = document.createElement('button'); vBtn.className = 'mini-btn';
+    function vPaint() { vBtn.textContent = (window.CATV && window.CATV.on()) ? '开' : '关'; }
+    vBtn.addEventListener('click', async function () {
+      var V = window.CATV;
+      if (!V) { toast('保活模块未加载'); return; }
+      if (V.on()) { await V.disable(); vPaint(); return; }
+      if (!LSget('changan_token')) { toast('请先登录'); return; }
+      var r = await V.enable();
+      if (r && r.ok) { vPaint(); toast('服务端保活已开启'); }
+      else if (r && r.reason === 'dead') { vPaint(); toast('登录已过期，请重新登录一次'); }
+      else { vPaint(); toast('服务器暂时连不上，稍后再试'); }
+    });
+    vPaint();
+    vRow.appendChild(vBtn);
+    lV.appendChild(vRow);
     hd('车况与数据');
     var l2 = list();
     var fRow = mkRow('油量来源', '服务器 / 本地计算 / 车端升数');
