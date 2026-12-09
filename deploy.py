@@ -170,6 +170,13 @@ def _min_features209(text):
     return minify_text("public/features209.js", text)
 
 
+def _min_userlog(text):
+    """下载服务器用的 userlog.js 副本：与部署包同版本 minify。
+    H5 部署包里不带 userlog.js（改走 https://wwd.yxmama.com/userlog.js），
+    但下载服务器上的那份仍由这段逻辑产出（部署前先传同版本文件到下载服务器）。"""
+    return minify_text("public/userlog.js", text)
+
+
 def build_payload():
     """Build the deployment JSON (minified) and return (args, payload_bytes).
     viewer3d.js 不在部署文件清单里：index.html 里的相对引用在部署副本中改写成
@@ -193,6 +200,12 @@ def build_payload():
     html = html.replace("src='app-icon.png'", "src='https://wwd.yxmama.com/app-icon.png'")
     if "app-icon.png" in html.replace("https://wwd.yxmama.com/app-icon.png", ""):
         raise SystemExit("app-icon.png rewrite failed: relative src remains in deployed index.html")
+    # userlog.js 同 features209.js 模式外链：部署前先把同版本 minified 副本传到
+    # 下载服务器，否则 H5 部署后日志模块加载不到。版本号 ?v=1，改 userlog.js 时一起改。
+    html = html.replace('src="userlog.js"', 'src="https://wwd.yxmama.com/userlog.js?v=1"')
+    html = html.replace("src='userlog.js'", "src='https://wwd.yxmama.com/userlog.js?v=1'")
+    if "userlog.js" in html.replace("https://wwd.yxmama.com/userlog.js?v=1", ""):
+        raise SystemExit("userlog.js rewrite failed: relative src remains in deployed index.html")
     # changan-direct.js 是原生专用的直连模块，H5 部署包里根本没有这个文件：
     # 留着标签每次打开 H5 都会 404（Vercel 回 "The page could not be found"，
     # 疑似部署版 SyntaxError: Unexpected identifier 'page' 的来源），还白白多一次请求。

@@ -155,9 +155,13 @@
         // 旧 refresh_token 已作废、新 refresh_token 又没存下，会话就彻底丢了。
         saveTokens(r.data.access_token, r.data.refresh_token || null);
         saveExpiry(r.data.expires_in);
+        if (window.CAULOG) window.CAULOG.log('auth', 'refresh ok');
+      } else {
+        if (window.CAULOG) window.CAULOG.log('auth', 'refresh fail code=' + (r && r.code));
       }
       return r;
     }, function (e) {
+      if (window.CAULOG) window.CAULOG.log('auth', 'refresh fail 网络');
       return { code: -1, msg: (e && e.message) || '网络请求失败', _netErr: true };
     });
     refreshInflight = p;
@@ -217,6 +221,7 @@
           return j3;
         }
       }
+      if (window.CAULOG) window.CAULOG.log('auth', '登录过期需重登');
       j = Object.assign({}, j, { code: 2, msg: '登录已过期，请重新登录', relogin: true });
       delete j._newToken;
       delete j._newRefreshToken;

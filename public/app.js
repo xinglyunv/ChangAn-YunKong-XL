@@ -8,7 +8,7 @@
   var L=localStorage,M=Math;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '2.1.4';
+  var VERSION = '2.1.5';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -173,7 +173,7 @@
     if (rF) return rF;
     var p = fetch(apiUrl('/api/changan'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'refresh', refreshToken: S.refreshToken }) })
       .then(function (r) { return r.json(); })
-      .then(function (j) { if (j.ok && j.token) { saveTokens(j.token, j.refreshToken); saveExp(j.expiresIn); return true; } return false; })
+      .then(function (j) { if (window.CAULOG) window.CAULOG.log('auth', (j.ok && j.token ? 'ok' : 'fail')); if (j.ok && j.token) { saveTokens(j.token, j.refreshToken); saveExp(j.expiresIn); return true; } return false; })
       .catch(function () { return false; });
     rF = p;
     var c = function () { if (rF === p) rF = null; };
@@ -190,7 +190,13 @@
   //（登录页点了“获取验证码”没反应就是这么来的：按钮 disabled、没 toast、没倒计时）。
   // 超时由 changan-direct.js 的 httpRaw 兜底（15 秒，见该文件），直连网络层失败时
   // 这里改走 /api/changan 代理；代理 15 秒没回也中断，调用方 toast 后按钮恢复可点。
-  async function cc(action, extra, opts) {
+  // 诊断日志：cc 是所有接口的出入口，包一层记调用与返回（动作名、耗时、成败、返回码）。
+  async function cc(a, e, o) {
+    var _t0 = Date.now(), U = window.CAULOG;
+    try { var r = await cc0(a, e, o); if (U) U.call(a, Date.now() - _t0, r); return r; }
+    catch (x) { if (U) U.call(a, Date.now() - _t0, x); throw x; }
+  }
+  async function cc0(action, extra, opts) {
     opts = opts || {};
     // 2.0.9 拦截：空调/控车指令经 features209.js 包一层（温度与通道注入、操作记录轮询、诊断日志、语音）。
     // 返回 undefined 表示不拦截，走下面原逻辑；_w 是内层直调标记，_retried 是刷新重试标记，都不再进拦截。
@@ -2054,7 +2060,7 @@
     } catch (e) {}
   }
   // 2.0.9 桥：features209.js 经此调 App 内部（state / 调接口 / 切页 / 车型识别 / 刷新车况 / 空调开关）。
-  window.CA = { st: S, call: cc, pane: sP, key: carModelKeyOf, rf: rS, rs: renderStatus, ta: toggleAir, ap: askPinP };
+  window.CA = { st: S, call: cc, pane: sP, key: carModelKeyOf, rf: rS, rs: renderStatus, ta: toggleAir, ap: askPinP, v: VERSION };
   /* ---------- 启动 ---------- */
   async function init() {
     bind();
