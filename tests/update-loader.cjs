@@ -23,13 +23,13 @@ function check(name, cond, extra) {
 }
 
 const LOCAL = ['viewer3d.js', 'tokenvault.js', 'app.js', 'features209.js', 'changan-direct.js', 'userlog.js'];
-const APP_SERVER = 'https://wwd.yxmama.com/app-update/app.js?v=2';
+const APP_SERVER = 'https://wwd.yxmama.com/app-update/app.js?v=3';
 const MANIFEST_NEW_APP = {
   version: '2.1.9',
   files: {
-    'viewer3d.js': { v: 1, url: 'https://wwd.yxmama.com/app-update/viewer3d.js?v=1' },
+    'viewer3d.js': { v: 2, url: 'https://wwd.yxmama.com/app-update/viewer3d.js?v=2' },
     'tokenvault.js': { v: 2, url: 'https://wwd.yxmama.com/app-update/tokenvault.js?v=2' },
-    'app.js': { v: 2, url: APP_SERVER },
+    'app.js': { v: 3, url: APP_SERVER },
     'features209.js': { v: 217, url: 'https://wwd.yxmama.com/app-update/features209.js?v=217' },
     'changan-direct.js': { v: 1, url: 'https://wwd.yxmama.com/app-update/changan-direct.js?v=1' },
     'userlog.js': { v: 1, url: 'https://wwd.yxmama.com/app-update/userlog.js?v=1' },
@@ -124,7 +124,7 @@ async function main() {
   {
     const appended = [];
     const manifestSame = JSON.parse(JSON.stringify(MANIFEST_NEW_APP));
-    manifestSame.files['app.js'].v = 1;
+    manifestSame.files['app.js'].v = 2; // 与包内 BUNDLED app=2 相同 → 全部走本地
     const ctx = vm.createContext({
       document: { createElement: () => ({ async: true, src: '', onload: null, onerror: null }), head: { appendChild: (el) => { appended.push(el); } } },
       setTimeout, clearTimeout, console,

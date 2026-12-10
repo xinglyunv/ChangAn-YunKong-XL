@@ -102,7 +102,7 @@ function newEnv(statusData, panoQueue) {
 
   // 启动 A：取图 + 解析 + 日志 + 诊断区 + 首页状态行
   const envA = newEnv(
-    { remainingfuel: 60, fuelleftover: 30, remainedoilmile: 400, fuelconsumption100km: 7.5, lftyrepressure: 240, rftyrepressure: 242, lrtyrepressure: 238, rrtyrepressure: 241, environmentaltemp: 12, totalmileage: 12345, enginestatus: 2, enginespeed: 850, driverdoorlock: 1, frontleftwindow: 0, skywindowsstatus: 2, updatetime: '2026-12-08 10:00:00' },
+    { remainingfuel: 60, fuelleftover: 30, remainedoilmile: 400, fuelconsumption100km: 7.5, lftyrepressure: 240, rftyrepressure: 242, lrtyrepressure: 238, rrtyrepressure: 241, environmentaltemp: 12, totalmileage: 12345, enginestatus: 2, enginespeed: 850, driverdoorlock: 1, frontleftwindow: 0, skywindowsstatus: 2, updatetime: new Date().toISOString().replace('T', ' ').slice(0, 19) },
     [[{ url: 'https://img.example.com/a.jpg', createTime: '2026-12-10 10:00:00' }]]
   );
   const tA = await boot(envA);

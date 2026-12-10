@@ -3,6 +3,9 @@
    模型加载：App（Capacitor 原生）优先读本地打包的 models/*.glb，失败回落 pixeldrain 直链；
    浏览器 H5 直接走 pixeldrain 直链（部署包塞不下几 MB 的模型）。
    灯光按原版做法：_LOn 网格平时隐藏，亮灯时显示；车漆统一换银色。
+   相机不自动转：原版 OrbitControls 没有闲置自动旋转；之前闲置 4 秒后相机
+   自己转圈，车模一直处在随机角度（侧面/背面），看着像位置异常卡到一边，
+   所以只保留用户拖动旋转，不再自己转。
    对外接口：window.Changan3D.setCarState({...}) / .reset() / .setModel(key) / .topView()。
    Three.js + MeshoptDecoder + GLTFLoader 走 CDN（r147 UMD），加载失败显示 fallback。 */
 (function () {
@@ -286,7 +289,6 @@
   var HOME = { az: .765, pol: 1.489, dist: 28 };
   var TOP = { az: Math.PI, pol: .10, dist: 34 };
   var topView = false;
-  var idleTimer = 0;
   function baseDist() {
     var w = stage.clientWidth || 1, h = stage.clientHeight || 1;
     return 28 / Math.min(w / h, 1);
@@ -308,7 +310,7 @@
   canvas.addEventListener('pointerdown', function (e) {
     canvas.setPointerCapture(e.pointerId);
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    dragging = true; moved = 0; idleTimer = 0;
+    dragging = true; moved = 0;
     if (ptrs.size === 2) lastPinch = pinchDist();
   });
   canvas.addEventListener('pointermove', function (e) {
@@ -326,7 +328,6 @@
       orbit.tPol = clamp(orbit.tPol - dy * .004, .10, 1.52);
       if (topView && moved > 12) exitTopView();
     }
-    idleTimer = 0;
   });
   function endPtr(e) {
     ptrs.delete(e.pointerId);
@@ -474,7 +475,9 @@
       } else resize();
     },
     reset: function () { setCarState({ engineOn: false, drl: false, lowBeam: false, highBeam: false, hazard: false, driving: false, speedKmh: 0 }); },
-    topView: enterTopView
+    topView: enterTopView,
+    // 测试钩子：只读相机位置，供 tests/viewer3d-queue.cjs 断言相机不自己乱转
+    _testCamera: function () { return { x: camera.position.x, y: camera.position.y, z: camera.position.z }; }
   };
 
   /* ---------- 尺寸与渲染循环 ---------- */
@@ -501,8 +504,6 @@
     orbit.az += (orbit.tAz - orbit.az) * .12;
     orbit.pol += (orbit.tPol - orbit.pol) * .12;
     orbit.dist += (orbit.tDist - orbit.dist) * .12;
-    idleTimer += dt;
-    if (!dragging && !topView && idleTimer > 4) orbit.tAz += dt * .05;
     applyCam();
     // 双闪
     if (carState.hazard) {

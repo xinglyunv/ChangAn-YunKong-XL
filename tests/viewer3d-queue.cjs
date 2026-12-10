@@ -158,6 +158,14 @@ async function main() {
   await sleep(300);
   check('driving 真但速度 0 时轮胎不转', roll.rotation.x === x1);
 
+  // ⑧ 相机不自己乱转：闲置超过旧版 4 秒自动旋转阈值后，相机位置必须纹丝不动
+  // （旧 bug：idleTimer>4 后 orbit.tAz += dt*.05，车模被转到侧面/背面，看着像卡到一边）
+  const c0 = window.Changan3D._testCamera();
+  await sleep(4000);
+  const c1 = window.Changan3D._testCamera();
+  const drift = Math.max(Math.abs(c1.x - c0.x), Math.abs(c1.y - c0.y), Math.abs(c1.z - c0.z));
+  check('闲置 6 秒相机位置不动（无自动旋转）', drift < 0.05);
+
   const failed = results.filter((r) => !r.ok);
   console.log(`总计：${results.length - failed.length}/${results.length} 通过`);
   if (failed.length) failed.forEach((r) => console.log(`  失败：${r.name}`));
