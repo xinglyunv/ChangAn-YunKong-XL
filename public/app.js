@@ -224,6 +224,8 @@
   }
   async function cc0(action, extra, opts) {
     opts = opts || {};
+    // 控车/空调下发前记一次转速：下发后重读车况若转速冻结不动，发动机不认运行中。
+    if (action === 'control' || action === 'air') markOpRpm();
     // 2.0.9 拦截：空调/控车指令经 features209.js 包一层（温度与通道注入、操作记录轮询、诊断日志、语音）。
     // 返回 undefined 表示不拦截，走下面原逻辑；_w 是内层直调标记，_retried 是刷新重试标记，都不再进拦截。
     if (!opts._w && !opts._retried) {
@@ -571,11 +573,57 @@
   function isOn(v) {
     return v === true || v === 1 || ST(v).toLowerCase() === 'on' || ST(v) === '1' || ST(v).indexOf('开') !== -1 || ST(v).indexOf('亮') !== -1;
   }
-  // 着火判定（2.1.9）：只认转速，不认 engineStatus 数字本身。
-  // 原版岁岁长安同款逻辑：engineStatus 在部分车型上“上电”就给 2，不可靠；
-  // 转速缺失返回 null（未获取，不猜）；转速<=0 已熄火；status==2 且转速
-  // 在 695±1 是熄火后卡住的残值；其余转速>0 才算运转。
+  // 着火判定（2.1.9 热修）：只认转速，不认 engineStatus 数字本身。
+  // 原版岁岁长安同款三道：(1) 转速<=0 已熄火；status==2 且转速在 695±1
+  // 是熄火后卡住的残值；转速缺失返回 null（未获取，不猜）。(2) 数据不新鲜
+  // 不认运行中——个别车型熄火后转速冻在熄火前的值不动，只看转速还是会误判。
+  // (3) 控车下发前后转速几乎不变且状态位一直卡 2，当冻结旧值不认。
   // enginespeed 归一：>12000 / <0 / 16383 / 65535 都是车端无效值，当 0。
+  // 数据时间解析与 features209.js parseTime 同款语义。
+  function parseDataTime(v) {
+    if (v === undefined || v === null || v === '') return NaN;
+    if (typeof v === 'number') return v < 1e12 ? v * 1000 : v;
+    var s = ST(v).trim();
+    if (/^\d+$/.test(s)) { var n = parseInt(s, 10); return n < 1e12 ? n * 1000 : n; }
+    return new Date(s.replace(' ', 'T')).getTime();
+  }
+  var FRESH_MS = 10 * 60 * 1000;
+  // 新鲜度：只在转速>0 时查。online 系字段存在时以它为准（falsy=不新鲜）；
+  // 没有时看数据时间，超过 10 分钟判不新鲜；两个信号都没有返回 null（保持 2.1.9 行为）。
+  function isFreshStatus(flat) {
+    var on = getField(flat, ['online', 'isonline', 'caronline', 'vehicleonline', 'terminalonline']);
+    if (on !== undefined) {
+      var os = ST(on).toLowerCase();
+      if (on === false || on === 0 || os === '0' || os === 'false' || os === 'off' || os === '') return false;
+      return true;
+    }
+    var ms = parseDataTime(getField(flat, ['updatetime', 'datatime', 'collecttime', 'timestamp', 'gpstime', 'time']));
+    if (isNaN(ms)) return null;
+    return DN() - ms <= FRESH_MS;
+  }
+  // 控车下发前记一次转速（原版 markOpRpm 思路）：下发后重读车况时状态位
+  // 仍为 2 且转速与记录值差 10 以内，判冻结旧值。
+  var opRpmMark = null;
+  function markOpRpm() {
+    try {
+      if (!S.statusData) return;
+      var s = numVal(getField(flatten(S.statusData), ['enginespeed']));
+      if (isNaN(s)) return;
+      if (s < 0 || s > 12000 || s === 16383 || s === 65535) s = 0;
+      opRpmMark = { rpm: s, at: DN() };
+    } catch (e) { /* 记不到不影响控车 */ }
+  }
+  function engineStaleAfterOp(flat) {
+    if (!opRpmMark) return false;
+    var n = numVal(getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']));
+    if (n !== 2) return false;
+    var s = numVal(getField(flat, ['enginespeed']));
+    if (isNaN(s)) return false;
+    if (s < 0 || s > 12000 || s === 16383 || s === 65535) s = 0;
+    if (M.abs(s - opRpmMark.rpm) <= 10) return true;
+    opRpmMark = null;
+    return false;
+  }
   function engineRunning(flat) {
     var s = numVal(getField(flat, ['enginespeed']));
     if (isNaN(s)) return null;
@@ -583,6 +631,9 @@
     if (s <= 0) return false;
     var n = numVal(getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']));
     if (n === 2 && s > 694 && s < 696) return false;
+    if (engineStaleAfterOp(flat)) return null;
+    var fr = isFreshStatus(flat);
+    if (fr === false) return null;
     return true;
   }
 
@@ -2107,7 +2158,7 @@
     } catch (e) {}
   }
   // 2.0.9 桥：features209.js 经此调 App 内部（state / 调接口 / 切页 / 车型识别 / 刷新车况 / 空调开关）。
-  window.CA = { st: S, call: cc, pane: sP, key: carModelKeyOf, rf: rS, rs: renderStatus, ta: toggleAir, ap: askPinP, v: VERSION };
+  window.CA = { st: S, call: cc, pane: sP, key: carModelKeyOf, rf: rS, rs: renderStatus, ta: toggleAir, ap: askPinP, v: VERSION, _testMarkOpRpm: markOpRpm };
   /* ---------- 启动 ---------- */
   async function init() {
     bind();

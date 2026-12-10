@@ -7,7 +7,7 @@
 (function () {
   var MANIFEST = 'https://wwd.yxmama.com/app-update/manifest.json';
   var TIMEOUT = 3000;
-  var BUNDLED = { viewer3d: 1, tokenvault: 2, app: 1, features209: 217, direct: 1, userlog: 1 };
+  var BUNDLED = { viewer3d: 1, tokenvault: 2, app: 2, features209: 217, direct: 1, userlog: 1 };
   var FILES = [{ k: 'viewer3d', f: 'viewer3d.js', src: 'viewer3d.js' }, { k: 'tokenvault', f: 'tokenvault.js', src: 'tokenvault.js' }, { k: 'app', f: 'app.js', src: 'app.js' }, { k: 'features209', f: 'features209.js', src: 'features209.js' }, { k: 'direct', f: 'changan-direct.js', src: 'changan-direct.js' }, { k: 'userlog', f: 'userlog.js', src: 'userlog.js' }];
   var started = false;
   function loadScript(src, done) {
