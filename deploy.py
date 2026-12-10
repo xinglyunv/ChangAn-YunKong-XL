@@ -28,16 +28,24 @@ has static <script src> tags for the six often-changed JS files; a single
 boot loader fetches https://wwd.yxmama.com/app-update/manifest.json and
 loads server copies only for files whose manifest version is newer than the
 bundled one, otherwise local files (3s timeout / offline / fetch failure all
-fall back to local). build_app_update() generates the minified server copies
+fall back to local). Each script load itself has a 5s timeout with local
+fallback (2026-12-11: without it a stalled <script> hung cold start forever
+on domestic networks). build_app_update() generates the minified server copies
 (full viewer3d.js WITH MODEL_FILES, for native) plus manifest.json from the
 BUNDLED map in update-loader.js, and uploads them to the download server
 (/opt/changan-download/files/app-update/) before the Vercel deploy; the H5
 variant of the loader (fallback URLs = the download-server root copies,
 changan-direct.js dropped) is uploaded as /opt/changan-download/files/
 update-loader.js and referenced by the deployed index.html as
-https://wwd.yxmama.com/update-loader.js?v=1. A later JS-only hotfix needs
-no repackaging: upload the changed file to app-update/ and bump its version
-in the server manifest.json.
+https://wwd.yxmama.com/update-loader.js?v=1. The manifest's file URLs point
+at jsDelivr (pinned to the release tag vX.Y.Z), NOT at the download server:
+wwd sits behind Cloudflare free with no China nodes, and domestic script
+loads from it stall; jsDelivr has China nodes. Server copies are still
+uploaded as backup. If the release tag is not created yet, jsDelivr 404s
+and the loader falls back to local files, so it degrades safely. A later
+JS-only hotfix needs no repackaging: upload the changed file to app-update/
+and bump its version in the server manifest.json (URL stays jsDelivr,
+pinned to the commit that holds the fix).
 """
 import base64
 import hashlib
@@ -53,9 +61,14 @@ PROJECT_ID = "prj_XG0fJal5BidS7AcKNBvJzuuGQYBv"
 PROJECT_NAME = "changan-car-control-free"
 ARGS_FILE = "/tmp/vercel-deploy-args.json"
 MAX_ARG = 131072
-# 增量更新：服务端清单与版本化文件
+# 增量更新：服务端清单与版本化文件（仍传到下载服务器做备份）
 UPDATE_DIR = "/tmp/changan-app-update"
 UPDATE_BASE_URL = "https://wwd.yxmama.com/app-update"
+# 清单里的文件地址走 jsDelivr（国内有节点），不用下载站地址：wwd 在
+# Cloudflare 免费版后面、无中国节点，国内拉脚本会卡住冷启动。tag 由发版时
+# 创建的 GitHub Release 提供（vX.Y.Z）；tag 还没建出来时 jsDelivr 返回
+# 404，加载器回退本地文件，不会卡住。
+MANIFEST_CDN_BASE = "https://cdn.jsdelivr.net/gh/xinglyunv/ChangAn-YunKong-XL"
 UPDATE_LOADER_URL = "https://wwd.yxmama.com/update-loader.js?v=1"
 UPDATE_FILES = ["viewer3d.js", "tokenvault.js", "app.js", "features209.js", "changan-direct.js", "userlog.js"]
 # BUNDLED key -> 文件名（update-loader.js 里 k 字段的映射）
@@ -256,6 +269,7 @@ def build_app_update():
     version = _app_version()
     os.makedirs(UPDATE_DIR, exist_ok=True)
     manifest = {"version": version, "files": {}}
+    cdn_tag = f"v{version}"
     for fname in UPDATE_FILES:
         src = read_text(f"{APP_DIR}/public/{fname}")
         out = minify_text(f"public/{fname}", src)
@@ -263,7 +277,7 @@ def build_app_update():
             f.write(out)
         key = [k for k, v in UPDATE_KEY_FILE.items() if v == fname][0]
         v = bundled[key]
-        manifest["files"][fname] = {"v": v, "url": f"{UPDATE_BASE_URL}/{fname}?v={v}"}
+        manifest["files"][fname] = {"v": v, "url": f"{MANIFEST_CDN_BASE}@{cdn_tag}/public/{fname}"}
     with open(os.path.join(UPDATE_DIR, "manifest.json"), "w", encoding="utf-8") as f:
         f.write(json.dumps(manifest, ensure_ascii=False, separators=(",", ":")))
     return UPDATE_DIR, manifest

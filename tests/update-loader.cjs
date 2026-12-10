@@ -6,6 +6,7 @@
    - L4 服务端文件加载失败 → 该文件回退本地，其余继续
    - L5 清单 JSON 损坏 → 全部走本地
    - L6 清单版本与包内相同 → 全部走本地
+   - L7 服务端文件加载挂起（onload/onerror 都不触发）→ 5 秒超时后回退本地
    运行：node tests/update-loader.cjs。 */
 'use strict';
 const fs = require('fs');
@@ -27,7 +28,7 @@ const APP_SERVER = 'https://wwd.yxmama.com/app-update/app.js?v=3';
 const MANIFEST_NEW_APP = {
   version: '2.1.9',
   files: {
-    'viewer3d.js': { v: 2, url: 'https://wwd.yxmama.com/app-update/viewer3d.js?v=2' },
+    'viewer3d.js': { v: 3, url: 'https://wwd.yxmama.com/app-update/viewer3d.js?v=3' },
     'tokenvault.js': { v: 2, url: 'https://wwd.yxmama.com/app-update/tokenvault.js?v=2' },
     'app.js': { v: 3, url: APP_SERVER },
     'features209.js': { v: 217, url: 'https://wwd.yxmama.com/app-update/features209.js?v=217' },
@@ -134,6 +135,28 @@ async function main() {
     vm.runInContext(LOADER_SRC, ctx);
     const srcs = await pumpAll(appended, () => 'ok');
     check('L6 全部本地', JSON.stringify(srcs) === JSON.stringify(LOCAL), JSON.stringify(srcs));
+  }
+
+  console.log('== L7 服务端文件加载挂起 → 5 秒超时后回退本地 ==');
+  {
+    const t0 = Date.now();
+    const { appended } = bootLoader('ok');
+    // 只放行本地脚本，服务端 app.js 那个 el 永远不触发 onload/onerror（模拟 hang）
+    let fired = 0;
+    for (let i = 0; i < 1200; i++) {
+      await sleep(10);
+      while (fired < appended.length) {
+        const el = appended[fired++];
+        if (el.src === APP_SERVER) continue; // hang：不触发
+        el.onload && el.onload();
+      }
+      if (appended.length >= 7) break; // 6 个 + 1 个回退
+    }
+    const dt = Date.now() - t0;
+    const srcs = appended.map((e) => e.src);
+    const expect = ['viewer3d.js', 'tokenvault.js', APP_SERVER, 'app.js', 'features209.js', 'changan-direct.js', 'userlog.js'];
+    check('L7 挂起的服务端文件超时回退本地并继续', JSON.stringify(srcs) === JSON.stringify(expect), JSON.stringify(srcs));
+    check('L7 超时约 5 秒', dt >= 4900 && dt < 9000, 'dt=' + dt);
   }
 
   const failed = results.filter((r) => !r.ok);

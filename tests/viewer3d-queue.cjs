@@ -166,6 +166,30 @@ async function main() {
   const drift = Math.max(Math.abs(c1.x - c0.x), Math.abs(c1.y - c0.y), Math.abs(c1.z - c0.z));
   check('闲置 6 秒相机位置不动（无自动旋转）', drift < 0.05);
 
+  // ⑨ 纵向居中：取景目标点与原版一致为 (0,0,0)；透视投影算车体中心 (0,0.74,0)
+  // 在 iPhone 画幅 390×278、FOV 10 下应落在画面上方区域（轮子约 50%，车体中心约 35%）；
+  // 旧值目标点 y=0.55 时轮子落到 61%、车体中心 46%，整车被压到画面下方看着卡在下面
+  const tgt = window.Changan3D._testTarget();
+  check('取景目标点与原版一致 (0,0,0)', tgt.x === 0 && tgt.y === 0 && tgt.z === 0);
+  const cam = window.Changan3D._testCamera();
+  function screenY(px, py, pz) {
+    // 透视投影：forward = normalize(target - camPos)，up = (0,1,0)，FOV 10
+    const fx = tgt.x - cam.x, fy = tgt.y - cam.y, fz = tgt.z - cam.z;
+    const fl = Math.hypot(fx, fy, fz);
+    const f = [fx / fl, fy / fl, fz / fl];
+    const rl = Math.hypot(f[2], f[0]);
+    const r = [-f[2] / rl, 0, f[0] / rl];
+    const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+    const dx = px - cam.x, dy = py - cam.y, dz = pz - cam.z;
+    const zc = dx * f[0] + dy * f[1] + dz * f[2];
+    const yc = dx * u[0] + dy * u[1] + dz * u[2];
+    return ((1 - yc / (zc * Math.tan(5 * Math.PI / 180))) / 2) * 100;
+  }
+  const bodyY = screenY(0, 0.74, 0);
+  const wheelY = screenY(0, 0, 0);
+  check(`车体中心在画面上方区域 (${bodyY.toFixed(1)}% 处)`, bodyY > 25 && bodyY < 45);
+  check(`轮子在画面中部 (${wheelY.toFixed(1)}% 处)`, wheelY > 40 && wheelY < 60);
+
   const failed = results.filter((r) => !r.ok);
   console.log(`总计：${results.length - failed.length}/${results.length} 通过`);
   if (failed.length) failed.forEach((r) => console.log(`  失败：${r.name}`));

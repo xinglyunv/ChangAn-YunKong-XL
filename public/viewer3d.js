@@ -6,6 +6,8 @@
    相机不自动转：原版 OrbitControls 没有闲置自动旋转；之前闲置 4 秒后相机
    自己转圈，车模一直处在随机角度（侧面/背面），看着像位置异常卡到一边，
    所以只保留用户拖动旋转，不再自己转。
+   取景目标点：原版看向 (0,0,0)；车模原点在地面、车体中心约 0.74，目标点
+   抬高会把整车往画面下方压，看着卡在下面，所以目标点与原版一致取 (0,0,0)。
    对外接口：window.Changan3D.setCarState({...}) / .reset() / .setModel(key) / .topView()。
    Three.js + MeshoptDecoder + GLTFLoader 走 CDN（r147 UMD），加载失败显示 fallback。 */
 (function () {
@@ -284,7 +286,9 @@
 
   /* ---------- 相机轨道（自写，带阻尼） ---------- */
   // 车头朝 +Z，相机在前右 3/4（原版取景）：方位 0.765，俯仰 1.489，距离 28
-  var target = new THREE.Vector3(0, .55, 0);
+  // 目标点与原版一致取 (0,0,0)：C236 车体包围盒 y 0~1.49、中心 0.74，目标点
+  // 抬到 0.55 会把整车往画面下方压约 11% 画幅（轮子落到 61% 处），看着卡在下面
+  var target = new THREE.Vector3(0, 0, 0);
   var orbit = { az: .765, pol: 1.489, dist: 28, tAz: .765, tPol: 1.489, tDist: 28 };
   var HOME = { az: .765, pol: 1.489, dist: 28 };
   var TOP = { az: Math.PI, pol: .10, dist: 34 };
@@ -360,8 +364,8 @@
   function updateOverlay() {
     if (!topView || !model) return;
     var w = stage.clientWidth, h = stage.clientHeight;
-    // 车中心在屏幕上的位置（俯视时车头朝上，+Z 为车头）
-    var c = new THREE.Vector3(0, .55, 0).project(camera);
+    // 车中心在屏幕上的位置（俯视时车头朝上，+Z 为车头）：用取景目标点，不硬编码
+    var c = new THREE.Vector3(target.x, target.y, target.z).project(camera);
     var cx = (c.x * .5 + .5) * w, cy = (-c.y * .5 + .5) * h;
     for (var i = 0; i < 4; i++) {
       var p = wheelPos[i]; if (!p) continue;
@@ -477,7 +481,9 @@
     reset: function () { setCarState({ engineOn: false, drl: false, lowBeam: false, highBeam: false, hazard: false, driving: false, speedKmh: 0 }); },
     topView: enterTopView,
     // 测试钩子：只读相机位置，供 tests/viewer3d-queue.cjs 断言相机不自己乱转
-    _testCamera: function () { return { x: camera.position.x, y: camera.position.y, z: camera.position.z }; }
+    _testCamera: function () { return { x: camera.position.x, y: camera.position.y, z: camera.position.z }; },
+    // 测试钩子：只读取景目标点，供 tests/viewer3d-queue.cjs 断言纵向居中
+    _testTarget: function () { return { x: target.x, y: target.y, z: target.z }; }
   };
 
   /* ---------- 尺寸与渲染循环 ---------- */
