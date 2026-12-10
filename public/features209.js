@@ -45,7 +45,7 @@
     if (!obj || typeof obj !== 'object') return out;
     Object.keys(obj).forEach(function (k) {
       var v = obj[k], key = (prefix + k).toLowerCase();
-      if (v && typeof v === 'object' && !Array.isArray(v)) { flatten(v, out, k + '.'); out[key] = v; }
+      if (v && typeof v === 'object' && !Array.isArray(v)) { flatten(v, out, prefix + k + '.'); out[key] = v; }
       else out[key] = v;
     });
     return out;
@@ -102,6 +102,8 @@
       '.pano-cell img{width:100%;height:100%;object-fit:cover;display:block}',
       '.pano-cell span{position:absolute;left:0;right:0;bottom:0;font-size:10px;color:#fff;background:rgba(0,0,0,.45);padding:3px 6px}',
       '.pano-empty{grid-column:1/-1;font-size:12px;color:var(--t3);padding:18px 4px;text-align:center}',
+      '.pano-fail{display:grid;place-items:center;font-size:12px;color:var(--t3);padding:12px;text-align:center}',
+      '.raw-diag-hd{font-size:13px;font-weight:600;margin:4px 0 8px}',
       '.pano-lb{position:fixed;inset:0;z-index:110;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center}',
       '.pano-lb img{max-width:100%;max-height:100%;object-fit:contain}',
       '.air-step{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:14px}',
@@ -293,10 +295,13 @@
     function p(n) { return (n < 10 ? '0' : '') + n; }
     return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
+  var panoInitDone = false;
   function onStatus(flat) {
     var d = normData(flat);
     setText('dataTimeChip', fmtTimeMs(parseTime(d.time)));
     setText('qTemp', isNaN(d.tempIn) ? '--' : String(d.tempIn));
+    // 首次登录成功后拉一次全景照片，供首页 360 区与功能卡用（只拉一次，后续靠进页/手动刷新）。
+    if (!panoInitDone && CA.st.carId) { panoInitDone = true; loadPhotos(false); }
     var cpt = $('nbCompact');
     if (cpt) { var nm = ($('carName') || {}).textContent || ''; var pc = pickFuel(d); cpt.textContent = nm + (isNaN(pc) ? '' : ' · 油量 ' + Math.round(pc) + '%'); }
     if (!LSget('changan_ac_temp')) {
@@ -316,6 +321,16 @@
     function p(n) { return (n < 10 ? '0' : '') + n; }
     diagLog.unshift(p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + ' ' + text);
     if (diagLog.length > 20) diagLog.length = 20;
+  }
+  /* 诊断日志小口（与 changan-direct.js 同款）：只记步骤与状态枚举，不记 PIN/token。 */
+  function ulog(cat, msg) {
+    try {
+      var U = window.CAULOG;
+      if (!U || !U.log) return;
+      var m = msg;
+      if (U.scrub) { try { m = U.scrub(m); } catch (e) {} }
+      U.log(cat, m);
+    } catch (e) {}
   }
   function speak(t) {
     if (LSget('changan_voice') !== '1') return;
@@ -343,6 +358,7 @@
     var target = normCmd(cmd);
     var label = CMD_LABEL[cmd] || '';
     var fails = 0;
+    var hitLogged = false;
     var end = Date.now() + 15000;
     if (deadline && deadline < end) end = deadline;
     while (Date.now() < end) {
@@ -350,7 +366,7 @@
       try { res = await raceMs(CA.call('oprec', { carId: CA.st.carId }), end - Date.now()); } catch (e) { res = null; }
       if (!res || !res.ok || !Array.isArray(res.list)) {
         fails++;
-        if (fails >= 2) return null;
+        if (fails >= 2) { ulog('ctrl', 'waitRecord ' + cmd + ' oprec 失败 ' + fails + ' 次 verdict=null'); return null; }
       } else {
         fails = 0;
         var hit = null;
@@ -363,14 +379,16 @@
           var rt = recTime(hit);
           if (!isNaN(rt) && rt >= t0 - 5000) {
             var st = recStatus(hit), ds = recDesc(hit);
-            if (st === 'Completed') return { ok: true, rec: hit };
-            if (st && !REC_PENDING.test(st)) return { ok: false, reason: ds || REC_CN[st] || st, rec: hit };
+            if (cmd === 'photograph' && !hitLogged) { hitLogged = true; ulog('ctrl', 'waitRecord photograph 命中 status=' + (st || '') + ' desc=' + (ds || '')); }
+            if (st === 'Completed') { ulog('ctrl', 'waitRecord ' + cmd + ' verdict=成功 oprec 失败 ' + fails + ' 次'); return { ok: true, rec: hit }; }
+            if (st && !REC_PENDING.test(st)) { ulog('ctrl', 'waitRecord ' + cmd + ' verdict=失败 ' + (ds || REC_CN[st] || st) + ' oprec 失败 ' + fails + ' 次'); return { ok: false, reason: ds || REC_CN[st] || st, rec: hit }; }
           }
         }
       }
       var left = end - Date.now();
       if (left > 0) await sleep(left < 700 ? left : 700);
     }
+    ulog('ctrl', 'waitRecord ' + cmd + ' oprec 失败 ' + fails + ' 次 verdict=timeout');
     return 'timeout';
   }
   async function wrapCall(action, extra, opts) {
@@ -415,16 +433,35 @@
     var t0 = Date.now();
     var deadline = t0 + CTRL_TOTAL_MS;
     var res;
-    try { res = await raceMs(CA.call('control', extra, { _w: 1 }), deadline - Date.now()); }
+    // 底层 promise 单独记一份结果：race 超时时它可能刚好在时限边上返回了“已下发”。
+    var ctrlP = CA.call('control', extra, { _w: 1 });
+    var ctrlDone = null, ctrlErr = null;
+    ctrlP.then(function (r) { ctrlDone = r; }, function (e) { ctrlErr = e; });
+    try { res = await raceMs(ctrlP, deadline - Date.now()); }
     catch (e) {
-      if (e && e._raceTimeout) res = { ok: false, message: CTRL_TIMEOUT_MSG };
-      else res = { ok: false, message: (e && e.message) || '执行失败' };
+      if (e && e._raceTimeout) {
+        // race 炸了不等于指令没下发：底层 controlExecute 可能刚好在时限边上
+        // 返回了“已下发”，再等最多 1.5 秒；等到了按“已下发”走操作记录确认，
+        // 不报“控制超时”硬失败；等不到才是真超时。
+        var gEnd = Date.now() + 1500;
+        while (!ctrlDone && !ctrlErr && Date.now() < gEnd) await sleep(100);
+        if (ctrlDone && ctrlDone.ok && (ctrlDone.result === '已下发' || ctrlDone._uncertain)) {
+          ulog('ctrl', 'wrapControl ' + cmd + ' race 超时但底层已下发 verdict=已下发');
+          res = ctrlDone;
+        } else {
+          ulog('ctrl', 'wrapControl ' + cmd + ' race 超时 verdict=控制超时' + (ctrlErr ? ' 底层错：' + (ctrlErr.message || '') : ''));
+          res = { ok: false, message: CTRL_TIMEOUT_MSG };
+        }
+      } else {
+        ulog('ctrl', 'wrapControl ' + cmd + ' race 失败 ' + (e && e.message || ''));
+        res = { ok: false, message: (e && e.message) || '执行失败' };
+      }
     }
     if (!res.ok) return res;
     var rec = await waitRecord(cmd, t0, deadline);
-    if (rec === 'timeout' || rec === null) { speak(label + '已下发'); return res; }
-    if (rec.ok) { res._verdict = '成功'; res._verdictOk = true; speak(label + '成功'); }
-    else { res._verdict = rec.reason; res._verdictOk = false; speak(label + '失败'); }
+    if (rec === 'timeout' || rec === null) { ulog('ctrl', 'wrapControl ' + cmd + ' waitRecord verdict=' + rec); speak(label + '已下发'); return res; }
+    if (rec.ok) { res._verdict = '成功'; res._verdictOk = true; ulog('ctrl', 'wrapControl ' + cmd + ' verdict=成功'); speak(label + '成功'); }
+    else { res._verdict = rec.reason; res._verdictOk = false; ulog('ctrl', 'wrapControl ' + cmd + ' verdict=失败 ' + rec.reason); speak(label + '失败'); }
     return res;
   }
 
@@ -486,10 +523,24 @@
 
   /* ---------- 360 全景：A6 ---------- */
   var panoCache = null;
+  var panoCacheAt = 0;
   var panoLoading = false;
+  // 图片 URL 只记协议+host 进诊断日志，绝不记完整 URL/query（可能含 token）。
+  function panoHost(url) { try { var u = new URL(url); return u.protocol + '//' + u.host; } catch (e) { return ''; } }
+  // 图片裂图兜底：隐藏裂图、显示“照片加载失败”、失败记入诊断日志（只记 host）。
+  function panoErr(img, url) {
+    ulog('pano', '图片加载失败 ' + panoHost(url));
+    img.style.display = 'none';
+    var p = img.parentNode;
+    if (p && !p.querySelector('.pano-fail')) {
+      var s = document.createElement('span'); s.className = 'pano-fail'; s.textContent = '照片加载失败';
+      if (p.id === 'panoLb') s.style.color = '#fff';
+      p.appendChild(s);
+    }
+  }
+  var PANO_KEYS = ['url', 'imageurl', 'fileurl', 'mediaurl', 'photourl', 'picurl', 'thumbnail', 'thumb', 'imgurl', 'downloadurl', 'previewurl'];
   function parsePano(data) {
     var out = [], seen = {};
-    function isImg(s) { return typeof s === 'string' && (s.indexOf('http') === 0 || /\.(jpg|jpeg|png|webp)(\?|$)/i.test(s)); }
     function timeOf(o) {
       if (!o || typeof o !== 'object') return '';
       var ks = ['createTime', 'time', 'shootTime', 'uploadTime', 'captureTime'];
@@ -505,8 +556,10 @@
       for (var j = 0; j < keys.length; j++) {
         var k = keys[j], v = node[k];
         var kl = k.toLowerCase();
-        if ((kl === 'url' || kl === 'imageurl' || kl === 'fileurl' || kl === 'mediaurl' || kl === 'photourl' || kl === 'picurl') && isImg(v)) {
-          if (!seen[v]) { seen[v] = 1; out.push({ url: v, time: tt }); }
+        if (PANO_KEYS.indexOf(kl) !== -1 && typeof v === 'string' && v) {
+          if (v.indexOf('http') === 0) { if (!seen[v]) { seen[v] = 1; out.push({ url: v, time: tt }); } }
+          // 无 http 前缀的值先记日志再定补全规则，不猜域名、不拼 URL。
+          else if (/\.(jpg|jpeg|png|webp)(\?|$)/i.test(v)) ulog('pano', '相对路径图片值未补全 key=' + k + ' len=' + v.length);
         } else if (v && typeof v === 'object') walk(v, tt);
       }
     }
@@ -515,17 +568,21 @@
     return out;
   }
   async function loadPhotos(force) {
-    if (!force && panoCache) { renderPano(); return; }
+    // 空数组不视为有效缓存（之前空缓存会短路粘滞，永远不再拉）；仅非空且 60 秒内才短路。
+    if (!force && panoCache && panoCache.length && Date.now() - panoCacheAt < 60000) { renderPano(); return; }
     var grid = $('panoGrid');
     if (grid && !panoCache) grid.innerHTML = '<div class="pano-empty">正在读取照片…</div>';
     if (!CA.st.carId) { if (grid) grid.innerHTML = '<div class="pano-empty">未绑定车辆</div>'; setPanoHomeEmpty('未绑定车辆'); return; }
     if (panoLoading) return;
     panoLoading = true;
     try {
-      var dev = LSget('changan_device_id') || '';
-      var res = await CA.call('pano', { carId: CA.st.carId, userId: '', deviceId: dev });
+      var res = await CA.call('pano', { carId: CA.st.carId });
       if (!res.ok) throw new Error(res.message || '全景照片读取失败');
-      panoCache = parsePano(res.data);
+      var raw = res.data, rawN = Array.isArray(raw) ? raw.length : (raw && typeof raw === 'object' ? Object.keys(raw).length : 0);
+      panoCache = parsePano(raw);
+      panoCacheAt = Date.now();
+      var first = (panoCache[0] || {}).url || '';
+      ulog('pano', '取图 ok 返回条数=' + rawN + ' 解析后=' + panoCache.length + ' 首条=' + (panoHost(first) || '无'));
       renderPano();
     } catch (e) {
       if (grid) grid.innerHTML = '<div class="pano-empty">' + esc(e.message || '读取失败') + '</div>';
@@ -542,6 +599,7 @@
       list.forEach(function (it) {
         var cell = document.createElement('div'); cell.className = 'pano-cell';
         var img = document.createElement('img'); img.src = it.url; img.alt = '';
+        img.onerror = function () { panoErr(img, it.url); };
         img.addEventListener('click', function () { openPanoLb(it.url); });
         cell.appendChild(img);
         if (it.time) { var sp = document.createElement('span'); sp.textContent = fmtTimeMs(parseTime(it.time)); cell.appendChild(sp); }
@@ -556,6 +614,7 @@
       if (!list.length) { home.innerHTML = '<div class="nb-pano-empty">暂无照片</div>'; }
       list.slice(0, 4).forEach(function (it) {
         var img = document.createElement('img'); img.src = it.url; img.alt = '';
+        img.onerror = function () { panoErr(img, it.url); };
         img.addEventListener('click', function () { CA.pane('pano'); });
         home.appendChild(img);
       });
@@ -567,7 +626,8 @@
   }
   function openPanoLb(url) {
     var lb = $('panoLb'); if (!lb) return;
-    var img = lb.querySelector('img'); if (img) img.src = url;
+    var img = lb.querySelector('img');
+    if (img) { img.style.display = ''; img.onerror = function () { panoErr(img, url); }; img.src = url; }
     lb.classList.remove('hidden');
   }
 
@@ -767,7 +827,7 @@
   }
 
   /* ---------- 车况原始数据：A3 ---------- */
-  var RAW_CN = { remainingfuel: '剩余油量', fuelleftover: '剩余油量（升）', remainedoilmile: '续航里程', fuelconsumption100km: '百公里油耗', ignitecumulativeoil: '点火累计油耗', ignitecumulativemileage: '点火累计里程', totalodometer: '总里程', vehicletemperature: '车内温度', environmentaltemp: '车外温度', lftyrepressure: '左前胎压', rftyrepressure: '右前胎压', lrtyrepressure: '左后胎压', rrtyrepressure: '右后胎压', enginewatertemp: '水温', batteryvoltage: '电瓶电压', airconditioningsettemperature: '空调设定温度', frontreqwindlevel: '空调风量挡位', gcjlng: '经度', gcjlat: '纬度', gpsspeed: '车速', windowstatus: '车窗状态', enginestatus: '发动机状态', engine: '发动机状态', remotengine: '发动机状态', remoteenginestatus: '发动机状态', updatetime: '数据时间' };
+  var RAW_CN = { remainingfuel: '剩余油量', fuelleftover: '剩余油量（升）', remainedoilmile: '续航里程', fuelconsumption100km: '百公里油耗', ignitecumulativeoil: '点火累计油耗', ignitecumulativemileage: '点火累计里程', totalodometer: '总里程', vehicletemperature: '车内温度', environmentaltemp: '车外温度', lftyrepressure: '左前胎压', rftyrepressure: '右前胎压', lrtyrepressure: '左后胎压', rrtyrepressure: '右后胎压', enginewatertemp: '水温', batteryvoltage: '电瓶电压', airconditioningsettemperature: '空调设定温度', frontreqwindlevel: '空调风量挡位', gcjlng: '经度', gcjlat: '纬度', gpsspeed: '车速', windowstatus: '车窗状态', enginestatus: '发动机状态', enginespeed: '发动机转速', engine: '发动机状态', remotengine: '发动机状态', remoteenginestatus: '发动机状态', locked: '锁止状态', lockstatus: '锁状态', doorlockstatus: '门锁状态', diverwindow: '左前窗（diver）', skywindow: '天窗', skywindowsstatus: '天窗状态', skywindowstatus: '天窗状态', dormerstatus: '天窗状态', frontleftwindowstatus: '左前窗状态', frontrightwindowstatus: '右前窗状态', rearleftwindowstatus: '左后窗状态', rearrightwindowstatus: '右后窗状态', frontleftdoorwindowstatus: '左前窗状态', frontrightdoorwindowstatus: '右前窗状态', rearleftdoorwindowstatus: '左后窗状态', rearrightdoorwindowstatus: '右后窗状态', gear: '挡位', gearstatus: '挡位', gearposition: '挡位', parkstatus: '驻车状态', handbrake: '手刹', epb: '电子手刹', epbstatus: '电子手刹状态', parkbrake: '驻车制动', parkingbrake: '驻车制动', updatetime: '数据时间' };
   function rawRow(k, v) {
     var txt = (v && typeof v === 'object') ? JSON.stringify(v) : String(v);
     var div = document.createElement('div'); div.className = 'raw-item';
@@ -779,12 +839,47 @@
     div.appendChild(a); div.appendChild(b);
     return div;
   }
+  // 状态诊断（2.1.8）：原始数据页顶部逐项列出锁/发动机/窗/天窗/挡位/驻车
+  // 命中的真实 key 与值、未命中的候选 key，供用户截图确认真实字段名。
+  // 驻车目前全仓没有任何挡位/驻车制动/手刹/EPB 代码，岁岁长安网页层同样
+  // 没有对应字段——这里只列命中情况，不编字段、不编状态。
+  var DIAG_ITEMS = [
+    ['锁', ['driverdoorlock', 'passengerdoorlock', 'rearleftdoorlock', 'rearrightdoorlock', 'locked', 'lockstatus', 'doorlockstatus']],
+    ['发动机', ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus', 'enginespeed']],
+    ['车窗', ['windowstatus', 'frontleftwindow', 'frontrightwindow', 'rearleftwindow', 'rearrightwindow', 'driverwindow', 'diverwindow', 'frontleftdoorwindow', 'frontrightdoorwindow']],
+    ['天窗', ['sunroof', 'skywindow', 'skywindowsstatus', 'skywindowstatus', 'dormerstatus', 'dormer', 'skylight']],
+    ['挡位', ['gear', 'gearstatus', 'gearposition', 'shiftposition']],
+    ['驻车', ['parkstatus', 'park', 'parking', 'handbrake', 'epb', 'parkbrake', 'parkingbrake', 'epbstatus']]
+  ];
+  function diagFind(flat, cands) {
+    var keys = Object.keys(flat);
+    for (var i = 0; i < cands.length; i++) {
+      for (var j = 0; j < keys.length; j++) {
+        if (keys[j] === cands[i] || keys[j].slice(-(cands[i].length + 1)) === '.' + cands[i]) return { k: keys[j], v: flat[keys[j]] };
+      }
+    }
+    return null;
+  }
+  function renderDiagInto(box, flat) {
+    var hd = document.createElement('div'); hd.className = 'raw-diag-hd'; hd.textContent = '状态诊断（截图确认真实字段名）';
+    box.appendChild(hd);
+    DIAG_ITEMS.forEach(function (it) {
+      var hit = diagFind(flat, it[1]);
+      var div = document.createElement('div'); div.className = 'raw-item';
+      var a = document.createElement('span'); a.textContent = it[0];
+      var b = document.createElement('b');
+      b.textContent = hit ? (hit.k + ' = ' + String(hit.v)) : ('未命中，候选：' + it[1].join('、'));
+      div.appendChild(a); div.appendChild(b);
+      box.appendChild(div);
+    });
+  }
   function renderRawInto(box) {
     if (!box) return;
     var flat = flatten(CA.st.statusData || {});
     var keys = Object.keys(flat).sort();
     box.innerHTML = '';
     if (!keys.length) { box.innerHTML = '<p class="muted">暂无车况数据，先回首页刷新</p>'; return; }
+    renderDiagInto(box, flat);
     keys.forEach(function (k) { box.appendChild(rawRow(k, flat[k])); });
   }
   function renderRaw() { renderRawInto($('rawList')); renderRawInto($('shRawList')); }
@@ -1000,6 +1095,9 @@
   }
   function applyPanoHome() { var el = $('panoHome'); if (el) el.style.display = LSget('changan_pano_home') === '0' ? 'none' : ''; }
   function applyDashEntry() { var el = $('dashEntryRow'); if (el) el.style.display = LSget('changan_dash_on') === '0' ? 'none' : ''; }
+  /* 保活开关重画函数：injectSettings 里赋值，CA209.vaultPaint 对外暴露，
+     打开设置页（onPane('settings')）与 CATV 迟到时都会重画一次真实状态。 */
+  var vaultPaintFn = null;
   function injectSettings() {
     var pane = document.querySelector('[data-pane="settings"]');
     if (!pane) return;
@@ -1029,6 +1127,7 @@
     var vRow = mkRow('服务端保活登录', '打开后，登录凭证会加密存在服务器上，服务器定时帮你刷新，App 关多久都不会掉登录；关闭后服务器会删掉凭证');
     var vBtn = document.createElement('button'); vBtn.className = 'mini-btn';
     function vPaint() { vBtn.textContent = (window.CATV && window.CATV.on()) ? '开' : '关'; }
+    vaultPaintFn = vPaint;
     vBtn.addEventListener('click', async function () {
       var V = window.CATV;
       if (!V) { toast('保活模块未加载'); return; }
@@ -1040,6 +1139,15 @@
       else { vPaint(); toast('服务器暂时连不上，稍后再试'); }
     });
     vPaint();
+    // CATV 是外链 tokenvault.js，CDN 慢到时首次画可能是“关”：轮询等它就绪再画一次；
+    // 打开设置页时 onPane('settings') 也会重画一次真实状态。
+    if (!window.CATV) {
+      var vTries = 0;
+      (function vRetry() {
+        vPaint();
+        if (!window.CATV && ++vTries < 10) setTimeout(vRetry, 250);
+      })();
+    }
     vRow.appendChild(vBtn);
     lV.appendChild(vRow);
     hd('车况与数据');
@@ -1319,6 +1427,7 @@
 
   /* ---------- 车外拍照：拍照指令 photograph ---------- */
   var shootBusy = false;
+  var SHOOT_MS = 60000;
   async function shootPhoto() {
     var b1 = $('panoShoot'), b2 = $('shPanoShoot');
     if (shootBusy) return;
@@ -1338,18 +1447,23 @@
     if (reason) { shootDone(); toast('拍照失败：' + reason); return; }
     var before = panoCache ? panoCache.length : 0;
     var beforeTop = (panoCache && panoCache[0]) ? String(panoCache[0].time || '') : '';
-    var end = Date.now() + 60000, done = false;
+    var beforeUrl = (panoCache && panoCache[0]) ? String(panoCache[0].url || '') : '';
+    ulog('pano', 'photograph verdict=已下发 轮询前条数=' + before);
+    var end = Date.now() + SHOOT_MS, done = false;
     while (Date.now() < end) {
       await sleep(5000);
       try {
-        var r = await CA.call('pano', { carId: CA.st.carId, userId: '', deviceId: LSget('changan_device_id') || '' });
-        if (r && r.ok) { panoCache = parsePano(r.data); renderPano(); }
+        var r = await CA.call('pano', { carId: CA.st.carId });
+        if (r && r.ok) { panoCache = parsePano(r.data); panoCacheAt = Date.now(); renderPano(); }
       } catch (e) {}
       var list = panoCache || [];
-      if (list.length > before || (list.length && beforeTop && list[0].time && String(list[0].time) !== beforeTop)) { done = true; break; }
+      // 新照片判定：条数变多，或首张 URL 变化，或首张时间变化，都算新照片。
+      if (list.length > before || (list.length && beforeUrl && list[0].url && list[0].url !== beforeUrl) || (list.length && beforeTop && list[0].time && String(list[0].time) !== beforeTop)) { done = true; break; }
     }
     shootDone();
-    toast(done ? '已上传' : '拍照失败：超时未收到新照片');
+    ulog('pano', 'photograph 轮询 verdict=' + (done ? '新照片' : '超时未见新照片') + ' 前=' + before + ' 后=' + (panoCache ? panoCache.length : 0));
+    // 轮询 60 秒不变不是失败：指令已下发，照片稍后才传上云，提示稍后刷新查看。
+    toast(done ? '已上传' : '已下发、稍后刷新查看');
   }
 
   /* ---------- 功能页：卡片流 + bottom sheet ---------- */
@@ -1366,7 +1480,7 @@
     var list = panoCache || [];
     if (!list.length) { sub.textContent = '暂无照片'; if (th) th.style.display = 'none'; return; }
     sub.textContent = '共 ' + list.length + ' 张 · 最新 ' + fmtTimeMs(parseTime(list[0].time));
-    if (th) { th.style.display = ''; th.src = list[0].url; }
+    if (th) { th.style.display = ''; th.onerror = function () { panoErr(th, list[0].url); }; th.src = list[0].url; }
   }
   function paintFeatOprec() {
     var box = $('featOprecList'); if (!box) return;
@@ -1459,6 +1573,7 @@
     list.forEach(function (it) {
       var cell = document.createElement('div'); cell.className = 'pano-cell';
       var img = document.createElement('img'); img.src = it.url; img.alt = '';
+      img.onerror = function () { panoErr(img, it.url); };
       img.addEventListener('click', function () { openPanoLb(it.url); });
       cell.appendChild(img);
       if (it.time) { var sp = document.createElement('span'); sp.textContent = fmtTimeMs(parseTime(it.time)); cell.appendChild(sp); }
@@ -1839,9 +1954,10 @@
 
   /* ---------- 钩子：app.js 通过 window.CA209 调用 ---------- */
   function onPane(name) {
-    if (name === 'pano') loadPhotos(false);
+    if (name === 'pano') loadPhotos(true);
     else if (name === 'features') { loadPhotos(false); loadOprec(false); paintFeatAc(); paintFeatRaw(); }
     else if (name === 'oprec') loadOprec(true);
+    else if (name === 'settings') { if (vaultPaintFn) vaultPaintFn(); }
     else if (name === 'rawdata') renderRaw();
     else if (name === 'model') renderModel();
     else if (name === 'acdiag') renderDiag();
@@ -1868,6 +1984,12 @@
   window.CA209 = {
     wrapCall: wrapCall,
     waitRecord: waitRecord,
+    loadPhotos: loadPhotos,
+    _testParsePano: parsePano,
+    _testLoadPhotos: loadPhotos,
+    _testShootPhoto: shootPhoto,
+    _testSetShootMs: function (ms) { if (ms > 0) SHOOT_MS = ms; },
+    vaultPaint: function () { if (vaultPaintFn) vaultPaintFn(); },
     fuelSrc: fuelSrc,
     tempDisp: tempDisp,
     onStatus: onStatus,

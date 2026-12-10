@@ -53,6 +53,7 @@ function makeVaultFake(opts) {
     calls: [], mode: opts.mode || 'ok', uploadFail: !!opts.uploadFail,
     noVaultOnce: !!opts.noVaultOnce, tokenAt: opts.tokenAt || 'AT-VAULT',
     tokenAtFn: opts.tokenAtFn || null, tokenRetried: false, tokenCalls: 0,
+    tokenRT: opts.tokenRT || null,
   };
   async function fetch(url, o) {
     const u = String(url);
@@ -72,7 +73,7 @@ function makeVaultFake(opts) {
       }
       if (s.mode === 'dead') return { ok: true, status: 200, json: async () => ({ ok: false, dead: true }) };
       const at = s.tokenAtFn ? s.tokenAtFn() : s.tokenAt;
-      return { ok: true, status: 200, json: async () => ({ ok: true, accessToken: at, expiresIn: 1800 }) };
+      return { ok: true, status: 200, json: async () => ({ ok: true, accessToken: at, expiresIn: 1800, refreshToken: s.tokenRT }) };
     }
     if (seg === 'delete') return { ok: true, status: 200, json: async () => ({ ok: true }) };
     throw new Error('unexpected vault url ' + u);
@@ -137,7 +138,10 @@ function makeChanganFake() {
       return json({ code: 0, data: { access_token: 'AT0', refresh_token: 'RT0', expires_in: 1800 } });
     }
     if (u.hostname === 'incallapi.changan.com.cn') {
-      const tok = u.searchParams.get('token');
+      // token 位置与真实服务一致：GET 在 query，POST 在 form 体里（pano/控车等）；
+      // 只认 query 会把所有 POST 都判过期，误触发刷新。
+      let tok = u.searchParams.get('token');
+      if (!tok && o.data) { try { tok = new URLSearchParams(o.data).get('token'); } catch (e) {} }
       if (p === '/app2/api/user/cars') s.carsCalls++;
       if (p === '/app2/api/car/data') s.statusCalls++;
       if (tok !== s.validAT) return json({ code: 2, msg: 'token expired' });
@@ -293,7 +297,8 @@ async function main() {
     const env = bootUnit({ noVaultOnce: true });
     seedUnit(env, { on: true, secret: 'cc'.repeat(32) });
     const r = await env.catv.fresh();
-    check('V6 no_vault 先上传再重试成功', r.token === 'AT-VAULT' && vaultCalls(env.vault, 'upload').length === 1 && env.vault.state.tokenCalls === 2, 'tokenCalls=' + env.vault.state.tokenCalls);
+    // 2.1.8 起 fresh 前本地 RT 变过会先回传一次（K_UP 为空），再加 no_vault 触发的上传，共 2 次
+    check('V6 no_vault 先上传再重试成功', r.token === 'AT-VAULT' && vaultCalls(env.vault, 'upload').length >= 1 && env.vault.state.tokenCalls === 2, 'tokenCalls=' + env.vault.state.tokenCalls + ' uploads=' + vaultCalls(env.vault, 'upload').length);
     env.close();
   }
   // V7 fresh dead / V8 offline 不动本地 token
@@ -372,6 +377,55 @@ async function main() {
     env.close();
   }
 
+  // V13 服务端返回新 RT：写回本地 + 记为已上传，下次 fresh 不再重复传
+  {
+    const env = bootUnit({ tokenRT: 'RT-NEW' });
+    seedUnit(env, { on: true, secret: 'aa'.repeat(32) });
+    env.ls.setItem('changan_vault_uploaded_rt', 'RT-OLD');
+    const r = await env.catv.fresh();
+    check('V13 取 token 返回新 RT', r.token === 'AT-VAULT' && r.refreshToken === 'RT-NEW', JSON.stringify(r));
+    check('V13 新 RT 写回本地', env.ls.getItem('changan_refresh') === 'RT-NEW' && env.ls.getItem('changan_token') === 'AT-VAULT', 'refresh=' + env.ls.getItem('changan_refresh'));
+    check('V13 新 RT 记为已上传', env.ls.getItem('changan_vault_uploaded_rt') === 'RT-NEW', 'up=' + env.ls.getItem('changan_vault_uploaded_rt'));
+    check('V13 新 RT 已是最新鲜的不再重复上传', vaultCalls(env.vault, 'upload').length === 0, 'uploads=' + vaultCalls(env.vault, 'upload').length);
+    env.close();
+  }
+  // V14 本地 RT 变过：fresh 先回传再取 token
+  {
+    const env = bootUnit({});
+    seedUnit(env, { on: true, secret: 'bb'.repeat(32), refresh: 'RT-LOCAL-NEW' });
+    env.ls.setItem('changan_vault_uploaded_rt', 'RT-OLD');
+    const r = await env.catv.fresh();
+    const ups = vaultCalls(env.vault, 'upload');
+    check('V14 本地 RT 变过先回传', r.token === 'AT-VAULT' && ups.length === 1 && ups[0].body.refreshToken === 'RT-LOCAL-NEW', JSON.stringify(ups[0] && ups[0].body));
+    check('V14 回传先于取 token', env.vault.state.calls[0].url.indexOf('/token-vault/upload') !== -1 && env.vault.state.calls[1].url.indexOf('/token-vault/token') !== -1, env.vault.state.calls.map((c) => c.url).join('|'));
+    check('V14 回传后记为已上传', env.ls.getItem('changan_vault_uploaded_rt') === 'RT-LOCAL-NEW', 'up=' + env.ls.getItem('changan_vault_uploaded_rt'));
+    env.close();
+  }
+  // V15 启动时 Preferences 回读：localStorage 被清后从 Preferences 恢复开关/密钥/设备码
+  {
+    const dom = new JSDOM('<!DOCTYPE html><html><body><div id="toast" class="toast hidden"></div></body></html>', { url: 'https://localhost/' });
+    const w = dom.window;
+    const store = new Map([['changan_vault_on', '1'], ['changan_vault_secret', 'cc'.repeat(32)], ['changan_device_id', 'dev-1']]);
+    w.Capacitor = { Plugins: { Preferences: {
+      get: async (o) => { const v = store.get(o.key); return v === undefined ? {} : { value: v }; },
+      set: async (o) => { store.set(o.key, o.value); return {}; },
+    } } };
+    const vault = makeVaultFake({});
+    w.CAULOG = { log: () => {} };
+    const sandbox = {
+      window: w, localStorage: w.localStorage, document: w.document,
+      navigator: w.navigator, fetch: vault.fetch,
+      setTimeout, clearTimeout, Promise, JSON, Math, Date, console,
+      AbortController: w.AbortController, Uint8Array,
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(TV_SRC, sandbox);
+    await sleep(200);
+    check('V15 Preferences 回读开关/密钥/设备码', w.localStorage.getItem('changan_vault_on') === '1' && w.localStorage.getItem('changan_vault_secret') === 'cc'.repeat(32) && w.localStorage.getItem('changan_device_id') === 'dev-1', 'on=' + w.localStorage.getItem('changan_vault_on'));
+    check('V15 回读后开关读到开', w.CATV.on() === true, String(w.CATV.on()));
+    dom.window.close();
+  }
+
   /* ---------- Part B ---------- */
   // I1 原生 code==2：vault 取新重试，本地零刷新
   {
@@ -394,12 +448,14 @@ async function main() {
     check('I2 离线时本地零刷新', t.env.changan.state.refreshCount === 0, 'refreshCount=' + t.env.changan.state.refreshCount);
     t.close();
   }
-  // I3 vault 报 dead：提示重登、清登录
+  // I3 vault 报 dead：2.1.8 起启动只关保活、不清本地登录，本地刷新接管
   {
     const t = await bootApp({ vault: { mode: 'dead' }, seed: { token: 'AT-STALE', refresh: 'RT0', exp: Date.now() + 3600e3, vaultOn: true, secret: '33'.repeat(32), prompted: true } });
-    check('I3 vault dead 启动即清登录', !t.ls.getItem('changan_token') && t.window.CA.st.token === '', 'token=' + t.window.CA.st.token);
-    check('I3 dead 时不加载车辆', t.env.changan.state.carsCalls === 0, 'carsCalls=' + t.env.changan.state.carsCalls);
-    check('I3 dead 时提示重登', t.document.getElementById('toast').textContent === '登录已过期，请重新登录', t.document.getElementById('toast').textContent);
+    check('I3 vault dead 启动只关保活', t.ls.getItem('changan_vault_on') !== '1', 'on=' + t.ls.getItem('changan_vault_on'));
+    check('I3 vault dead 不清本地登录', !!t.ls.getItem('changan_token') && t.window.CA.st.token !== '', 'token=' + t.window.CA.st.token);
+    check('I3 vault dead 后本地刷新接管并加载车辆', t.window.CA.st.cars.length === 1 && t.ls.getItem('changan_token') === 'AT1', 'cars=' + t.window.CA.st.cars.length + ' token=' + t.ls.getItem('changan_token'));
+    check('I3 vault dead 不提示重登', t.document.getElementById('toast').textContent !== '登录已过期，请重新登录', t.document.getElementById('toast').textContent);
+    check('I3 vault dead 关保活删服务器凭证', vaultCalls(t.env.vault, 'delete').length === 1, 'delete=' + vaultCalls(t.env.vault, 'delete').length);
     t.close();
   }
   // I4 vault 关着：本地刷新照常（回归）
@@ -499,6 +555,22 @@ async function main() {
     t.document.getElementById('logoutBtn2').click();
     await sleep(200);
     check('I9 退出登录删服务器凭证并清开关', vaultCalls(t.env.vault, 'delete').length === 1 && t.ls.getItem('changan_vault_on') !== '1' && !t.ls.getItem('changan_token'), 'delete=' + vaultCalls(t.env.vault, 'delete').length + ' on=' + t.ls.getItem('changan_vault_on'));
+    t.close();
+  }
+
+  // I10 设置页开关重画：CA209.vaultPaint 对外暴露，打开设置页重画真实状态
+  {
+    const t = await bootApp({ seed: { token: 'AT-GOOD', refresh: 'RT0', exp: Date.now() + 3600e3, vaultOn: true, secret: '66'.repeat(32), prompted: true } });
+    const row = vaultRow(t.document);
+    const btn = row && row.querySelector('.mini-btn');
+    check('I10 开关初始显示开', btn && btn.textContent === '开', btn && btn.textContent);
+    check('I10 CA209 暴露 vaultPaint', typeof t.window.CA209.vaultPaint === 'function', typeof t.window.CA209.vaultPaint);
+    t.ls.setItem('changan_vault_on', '0');
+    t.window.CA209.vaultPaint();
+    check('I10 vaultPaint 重画真实状态', btn.textContent === '关', btn.textContent);
+    t.ls.setItem('changan_vault_on', '1');
+    t.window.CA209.onPane('settings');
+    check('I10 打开设置页重画真实状态', btn.textContent === '开', btn.textContent);
     t.close();
   }
 

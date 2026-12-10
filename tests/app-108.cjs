@@ -53,7 +53,8 @@ function fakeStore(initial) {
   };
 }
 function buildPure(store) {
-  const names = ['flatten', 'pick', 'getField', 'numVal', 'isOpen', 'detectModelKey', 'carModelKeyOf', 'bodyVal', 'readBody', 'normalizeHomeLayout', 'loadHomeLayout', 'saveHomeLayout', 'show3dEnabled'];
+  // 2.1.8：bodyVal 已合并进 getField（第 3 参数 skipWin=true 即旧 isDoor 防护），此处不再抽取 bodyVal。
+  const names = ['flatten', 'pick', 'getField', 'numVal', 'isOpen', 'detectModelKey', 'carModelKeyOf', 'sn', 'readBody', 'normalizeHomeLayout', 'loadHomeLayout', 'saveHomeLayout', 'show3dEnabled'];
   const vars = ['BODY_FIELDS', 'HOME_BLOCKS', 'SERIES_CODE_FIELDS', 'CAR_MODEL_KEYS'];
   const prelude = 'var L = __store; var LS = { layout: "changan_home_layout", show3d: "changan_show3d" };\nvar ST = String, OB = "object", JS = JSON.stringify;\n';
   const body = vars.map((v) => extractVar(APP_SRC, v)).join('\n') + '\n' +
@@ -120,6 +121,11 @@ function partA() {
   check('5b 后备箱 trunk=0 时为关', F.readBody({ trunk: 0 }).trunk === 0);
   const nested = F.readBody({ 'car.frontleftdoorwindow': 1, 'car.frontleftdoor': 0 });
   check('5b 嵌套扁平 key（car. 前缀）同样精确匹配', nested.winFL === 1 && nested.doorFL === 0, JSON.stringify(nested));
+  // 2.1.8：getField(flat, names, skipWin=true) 即旧 bodyVal 的门防护——含 window 的 key 跳过
+  check('5b getField skipWin：window 前缀的门 key 被跳过', F.getField({ 'window.frontleftdoor': 1 }, ['frontleftdoor'], true) === undefined);
+  check('5b getField 无 skipWin 时同一 key 正常命中', F.getField({ 'window.frontleftdoor': 1 }, ['frontleftdoor']) === 1);
+  // 2.1.8：readBody 缺失返回 null（未获取），不再与 0（已关）混成一个值
+  check('5b readBody 缺失字段返回 null 而不是 0', F.readBody({}).doorFL === null && F.readBody({}).winFL === null && F.readBody({}).sunroof === null);
 
   // 首页布局存取
   const dflt = F.loadHomeLayout();
@@ -245,7 +251,7 @@ async function partB() {
     check('上报 只报一次', reps.length === 1, 'calls=' + reps.length);
     const b = reps[0] && reps[0].body;
     check('上报 体正确（phone/carId/deviceId/appVersion）',
-      !!b && b.phone === '13800000000' && b.carId === 'c1' && typeof b.deviceId === 'string' && b.deviceId.length > 0 && b.appVersion === '2.1.7',
+      !!b && b.phone === '13800000000' && b.carId === 'c1' && typeof b.deviceId === 'string' && b.deviceId.length > 0 && b.appVersion === '2.1.8',
       JSON.stringify(b));
     const leaked = t.env.calls.filter((c) => c.url.indexOf('app-login') === -1 &&
       (c.url.indexOf('13800000000') !== -1 || JSON.stringify(c.body || {}).indexOf('13800000000') !== -1));

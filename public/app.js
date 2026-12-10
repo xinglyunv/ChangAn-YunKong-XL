@@ -8,7 +8,7 @@
   var L=localStorage,M=Math,ST=String,JS=JSON.stringify,TO=setTimeout,DN=Date.now;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '2.1.7';
+  var VERSION = '2.1.8';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -17,14 +17,20 @@
   var LS = { token: 'changan_token', refresh: 'changan_refresh', phone: 'changan_phone', theme: 'changan_theme', wallpaper: 'changan_wallpaper', device: 'changan_device_id', air: 'changan_air_on', fntok: 'changan_fntoken', fnka: 'changan_fnka', layout: 'changan_home_layout', show3d: 'changan_show3d', exp: 'changan_token_exp' };
   var BO='busyOverlay',TM='thanksModal',TD='tripDate',OB='object',SG=sessionStorage,HD='hidden',AJ='application/json';
   var SS = { pin: 'changan_pin' };
-  var ALLOWED = ['LockDoor', 'UnLockDoor', 'OpenWindow', 'CloseWindow', 'WindowSlit', 'SkyWindowLiftUp', 'OpenDormer', 'CloseDormer', 'RemoteSearchCar', 'OpenEngine', 'CloseEngine', 'FlashLight', 'photograph'];
+  // 高频字面量与 localStorage 读写收成短名：部署包 131072 字节上限，minify 不去重，
+  // 重复字面量只能手写收拢。LG/LW/LR 与下面 NA/NB/LD/UD/EF 都是纯别名，不改行为。
+  var NA = '未获取', NB = '未绑定车辆', LD = 'LockDoor', UD = 'UnLockDoor', EF = '执行失败';
+  function LG(k) { return L.getItem(k); }
+  function LW(k, v) { L.setItem(k, v); }
+  function LR(k) { L.removeItem(k); }
+  var ALLOWED = [LD, UD, 'OpenWindow', 'CloseWindow', 'WindowSlit', 'SkyWindowLiftUp', 'OpenDormer', 'CloseDormer', 'RemoteSearchCar', 'OpenEngine', 'CloseEngine', 'FlashLight', 'photograph'];
 
   var S = {
-    token: L.getItem(LS.token) || '',
-    refreshToken: L.getItem(LS.refresh) || '',
-    phone: L.getItem(LS.phone) || '',
+    token: LG(LS.token) || '',
+    refreshToken: LG(LS.refresh) || '',
+    phone: LG(LS.phone) || '',
     cars: [], carId: '', statusData: null, locData: null,
-    airOn: L.getItem(LS.air) === '1',
+    airOn: LG(LS.air) === '1',
     seatHeat: { fl: 0, fr: 0 }, fan: 0, circ: '内循环', defFront: false, defRear: false,
     locked: null, fuelMode: 'pct', engOn: false, body: null, grown: false,
     donateQr: { wechat: '', alipay: '' }, contact: '', qq: null, letters: [], pop: null
@@ -92,7 +98,7 @@
     if (!window.Changan3D || !window.Changan3D.setModel) return;
     // A2：手动选的车型（设置 → 自定义车模，存 changan_car_model）优先于自动识别；'auto' 或未设时走自动识别。
     var m = null;
-    try { m = L.getItem('changan_car_model'); } catch (e) {}
+    try { m = LG('changan_car_model'); } catch (e) {}
     if (m && m !== 'auto' && CAR_MODEL_KEYS.indexOf(m) !== -1) { window.Changan3D.setModel(m); return; }
     var car = cC();
     var key = carModelKeyOf(car) || 'c236';
@@ -112,11 +118,11 @@
   function sT(id, v) { var el = $(id); if (el) tc(el, v); }
   function esc(s) { return ST(s).replace(/[&<>\"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function fmt(v, unit) {
-    if (v === undefined || v === null || v === '') return '未获取';
+    if (v === undefined || v === null || v === '') return NA;
     if (typeof v === OB) {
       if (v.value !== undefined) return fmt(v.value, unit);
       if (Array.isArray(v)) return v.map(function (x) { return fmt(x); }).join(' / ');
-      return '未获取';
+      return NA;
     }
     return ST(v) + (unit || '');
   }
@@ -132,11 +138,14 @@
 
   // C4 失败提示总开关（默认开）：操作失败的 toast 一律走这里，关掉就不弹。
   // 开关读 localStorage changan_fail_toast，'0'=关；设置页在 features209.js 里。
-  function failToast(m) { if (L.getItem('changan_fail_toast') !== '0') toast(m); }
+  function failToast(m) { if (LG('changan_fail_toast') !== '0') toast(m); }
 
   function saveTokens(token, refresh) {
-    if (token) { S.token = token; L.setItem(LS.token, token); prefsSet(LS.token, token); }
-    if (refresh) { S.refreshToken = refresh; L.setItem(LS.refresh, refresh); prefsSet(LS.refresh, refresh); }
+    if (token) { S.token = token; LW(LS.token, token); prefsSet(LS.token, token); }
+    if (refresh) { S.refreshToken = refresh; LW(LS.refresh, refresh); prefsSet(LS.refresh, refresh); }
+    // 保活开着时凭证一变就回传服务器：登录/刷新轮换出的新 RT 不传上去，
+    // 服务器还拿旧 RT 刷，旧 RT 已作废就全死。uploadCurrent 开关关着时 no-op。
+    if (window.CATV) window.CATV.uploadCurrent();
   }
   function applyNewTokens(res) {
     if (res && (res.newToken || res.newRefreshToken)) saveTokens(res.newToken || null, res.newRefreshToken || null);
@@ -144,20 +153,20 @@
   // 原生刷新会直接写 localStorage（成功后抛网络错时回传里没带新 token），内存态 S
   // 就会拿着已作废的旧 RT 去调代理。每次原生调用后都从本地存储同步一次 S，绝不让
   // 代理拿到已作废的 refresh token。
-  function syncS() { var t = L.getItem(LS.token), r = L.getItem(LS.refresh); if (t) S.token = t; if (r) S.refreshToken = r; }
+  function syncS() { var t = LG(LS.token), r = LG(LS.refresh); if (t) S.token = t; if (r) S.refreshToken = r; }
   // Preferences（iOS 落 UserDefaults）镜像：防 localStorage 被清。只在原生环境有插件时用。
   function prefs() { try { var P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Preferences; return (P && P.get && P.set) ? P : null; } catch (e) { return null; } }
   function prefsSet(k, v) { var P = prefs(); if (!P) return; try { P.set({ key: k, value: ST(v) }).catch(function () {}); } catch (e) {} }
   async function restorePrefs() {
     try {
-      var P = prefs(); if (!P || L.getItem(LS.token)) return;
+      var P = prefs(); if (!P || LG(LS.token)) return;
       var ks = [LS.token, LS.refresh, LS.exp];
-      for (var i = 0; i < ks.length; i++) { var r = await P.get({ key: ks[i] }); if (r && r.value) L.setItem(ks[i], r.value); }
+      for (var i = 0; i < ks.length; i++) { var r = await P.get({ key: ks[i] }); if (r && r.value) LW(ks[i], r.value); }
       syncS();
     } catch (e) {}
   }
-  function saveExp(s) { try { if (s && s > 0) { var v = ST(DN() + s * 1000); L.setItem(LS.exp, v); prefsSet(LS.exp, v); } } catch (e) {} }
-  function nearExp() { try { var v = parseInt(L.getItem(LS.exp) || '', 10); return !!v && DN() > v - 6e5; } catch (e) { return false; } }
+  function saveExp(s) { try { if (s && s > 0) { var v = ST(DN() + s * 1000); LW(LS.exp, v); prefsSet(LS.exp, v); } } catch (e) {} }
+  function nearExp() { try { var v = parseInt(LG(LS.exp) || '', 10); return !!v && DN() > v - 6e5; } catch (e) { return false; } }
   // 启动/回前台先刷后调：token 已过期或快过期时，先等一次刷新完成再调接口，
   // 别让首个接口拿着过期 token 去撞，也别让并行调用各刷一次。
   // 2.1.7 服务端代保活（tokenvault.js，window.CATV）：开关开着时从服务器取
@@ -169,7 +178,7 @@
     var f = null;
     try { f = await V.fresh(); } catch (e) { return 'offline'; }
     if (f && f.dead) return 'dead';
-    if (f && f.token) { saveTokens(f.token); return true; }
+    if (f && f.token) { saveTokens(f.token, f.refreshToken); return true; }
     return 'offline';
   }
   async function ensureFresh() {
@@ -184,6 +193,9 @@
   // reactive 刷新 + 单飞，反应式刷新本身已能保活。
   var rF = null;
   function refreshTokensH5() {
+    // 保活开着时本地绝不刷新：服务器定时刷同一个 RT，本地再刷会互相作废。
+    // 直接读 localStorage 开关——CATV 外链万一没加载到也不能本地刷。
+    if (LG('changan_vault_on') === '1') return false;
     if (rF) return rF;
     var p = fetch(apiUrl('/api/changan'), { method: 'POST', headers: { 'Content-Type': AJ }, body: JS({ action: 'refresh', refreshToken: S.refreshToken }) })
       .then(function (r) { return r.json(); })
@@ -230,7 +242,7 @@
     try {
       var r = await fetch(apiUrl('/api/changan'), { method: 'POST', headers: { 'Content-Type': AJ }, body: JS(body), signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(15e3) : undefined });
       res = await r.json();
-    } catch (e) { throw new Error('网络请求失败'); }
+    } catch (e) { throw new Error(NETERR); }
     applyNewTokens(res);
     if (action === 'refresh' && res.ok && res.token) saveTokens(res.token, res.refreshToken);
     if (!res.ok && /网络请求失败|Network|timeout|fetch failed/i.test(res.message || '')) res.net = true;
@@ -247,8 +259,8 @@
     return res;
   }
   function deviceId() {
-    var id = L.getItem(LS.device);
-    if (!id) { id = 'web-' + M.random().toString(36).slice(2) + DN().toString(36); L.setItem(LS.device, id); }
+    var id = LG(LS.device);
+    if (!id) { id = 'web-' + M.random().toString(36).slice(2) + DN().toString(36); LW(LS.device, id); }
     return id;
   }
   /* ---------- 登录上报（管理后台 /admin/api/app-login） ----------
@@ -279,6 +291,7 @@
   // 飞鸟后台应用 AppId（10001「长安控车」，免费模式）
   var FN_APPID = '10001';
   var NETERR = '网络请求失败';
+  var UC = '已下发，车端确认中，去操作记录查看'; // 控车已下发、结果未确认时的统一提示
   var FN_API = { GetToken: 'db1d2c62e5d810dd865ee1aba3db4d02', UserLogin: 'fcb2399de384a60d8c3eb3ae031b48a4', HeartBeat: '43f306edd7d1585add8a9fedf509922c', UseKa: 'b8a937969b1cc1cc4c5a3bcedd63ed2f', GetAppPublicData: 'f36bba1e2dddb45012b1f1d854d1b097', GetPublicData: '5666836384e49079842c9237d9992143', GetAppGongGao: '7e9fc667c4a7661c3f3cb75f70f0b4be', GetAppVersion: 'a20bd3442c1aebee5ca8b9c41a75ccfd', GetAppUpDataJson: '754bcdd5fadb3ce477292f8da4b1927c', NewUserInfo: '18c737074e5e7c2b01b513eadbb8c53f', GetUserIP: '20183024f74f260030a3281df43f1df8', GetAppUserInfo: '27ab747646ffcd4f63cc60d74ad52284', LogOut: 'ce4a034edb627ec8c4b6f3e61dfe550f' };
   // 紧凑 MD5：只用于把设备码算成绑定 Key（32 位 hex，≤191 字符）；盐不进客户端，Api 名不现场算。
   function md5(s) {
@@ -307,7 +320,7 @@
     return o;
   }
   var fn = { tok: '', ka: '', hb: 0, hbInt: 30, mode: '' };
-  fn.tok = L.getItem(LS.fntok) || ''; fn.ka = L.getItem(LS.fnka) || '';
+  fn.tok = LG(LS.fntok) || ''; fn.ka = LG(LS.fnka) || '';
   function fnSt() { return 10000 + M.random() * 90000 | 0; }
   function fnOk(j, st) { return j && j.Status === st; }
   // 飞鸟 /Api 调用：Token 走请求头；106/109 时重取 Token 各重试一次；网络失败返回 net:true。
@@ -322,11 +335,11 @@
       j = await r.json();
     } catch (e) { return { ok: false, net: true, code: 0, msg: NETERR }; }
     if (fnOk(j, st)) {
-      if (name === 'GetToken' && j.Data && j.Data.Token) { fn.tok = j.Data.Token; try { L.setItem(LS.fntok, fn.tok); } catch (e) {} }
+      if (name === 'GetToken' && j.Data && j.Data.Token) { fn.tok = j.Data.Token; try { LW(LS.fntok, fn.tok); } catch (e) {} }
       return { ok: true, data: j.Data || {} };
     }
     if ((j.Status === 106 || j.Status === 109) && !retried && name !== 'GetToken') {
-      fn.tok = ''; try { L.removeItem(LS.fntok); } catch (e) {}
+      fn.tok = ''; try { LR(LS.fntok); } catch (e) {}
       if ((await fnCall('GetToken')).ok) return fnCall(name, body, true);
     }
     return { ok: false, net: false, code: j.Status || 0, msg: j.Msg || '' };
@@ -343,7 +356,7 @@
   function fnDrop(msg) {
     fnHbStop();
     fn.tok = ''; fn.ka = '';
-    try { L.removeItem(LS.fntok); L.removeItem(LS.fnka); } catch (e) {}
+    try { LR(LS.fntok); LR(LS.fnka); } catch (e) {}
     if (msg) toast(msg);
     if (S.token) showGate();
   }
@@ -352,7 +365,7 @@
     // 0,0 为 body/retried 占位
     if (fn.tok && FN_APPID) fnCall('LogOut', 0, 0, fn.tok);
     fn.tok = '';
-    try { L.removeItem(LS.fntok); } catch (e) {}
+    try { LR(LS.fntok); } catch (e) {}
   }
   function renderGateContact() {
     var el = $('gateContactText');
@@ -427,7 +440,7 @@
         if (err) { tc(err, m); show(err); } else toast(m);
         return;
       }
-      fn.ka = no; try { L.setItem(LS.fnka, no); } catch (e) {}
+      fn.ka = no; try { LW(LS.fnka, no); } catch (e) {}
       toast('卡密验证通过');
       fnHbStart();
       enterApp();
@@ -509,11 +522,11 @@
   function flatten(obj, out, prefix) {
     out = out || {}; prefix = prefix || '';
     if (!obj || typeof obj !== OB) return out;
-    Object.keys(obj).forEach(function (k) {
+    for (var k in obj) {
       var v = obj[k], key = (prefix + k).toLowerCase();
-      if (v && typeof v === OB && !Array.isArray(v)) { flatten(v, out, k + '.'); out[key] = v; }
+      if (v && typeof v === OB && !Array.isArray(v)) { flatten(v, out, prefix + k + '.'); out[key] = v; }
       else out[key] = v;
-    });
+    }
     return out;
   }
   function pick(flat, needles) {
@@ -521,7 +534,7 @@
     for (var i = 0; i < needles.length; i++)
       for (var j = 0; j < keys.length; j++)
         if (keys[j].indexOf(needles[i]) !== -1) return flat[keys[j]];
-    return undefined;
+    return;
   }
   // 精确取字段：key 全等于目标，或以 '.' + 目标结尾（扁平化后的嵌套 key）。
   // 千万别用子串匹配取车况数据——子串会把 remainedOilMile（续航）认成油量、
@@ -530,30 +543,46 @@
   // remainingfuel = 剩余油量 %；fuelleftover = 剩余油量 L；remainedoilmile = 续航 km；
   // fuelconsumption100km = 车端近期平均（别拿它当首页平均油耗，会全显示 9.1）；environmentaltemp = 车外温度 ℃；
   // lftyrepressure/rftyrepressure/lrtyrepressure/rrtyrepressure = 胎压 kPa。
-  function getField(flat, names) {
+  function getField(flat, names, skipWin) {
     var keys = Object.keys(flat);
     for (var i = 0; i < names.length; i++) {
       var n = names[i];
       for (var j = 0; j < keys.length; j++) {
-        if (keys[j] === n || keys[j].slice(-(n.length + 1)) === '.' + n) return flat[keys[j]];
+        if (keys[j] === n || keys[j].endsWith('.' + n)) {
+          // 门字段再加一道防护：含 window 的 key 一律跳过（门窗一体字段不能当门读）。
+          if (skipWin && keys[j].indexOf('window') !== -1) continue;
+          return flat[keys[j]];
+        }
       }
     }
-    return undefined;
+    return;
   }
   function numVal(v) {
     if (v === undefined || v === null || v === '') return NaN;
-    var n = parseFloat(ST(v).replace(/[^0-9.\-]/g, ''));
-    return isNaN(n) ? NaN : n;
+    return parseFloat(ST(v).replace(/[^0-9.\-]/g, ''));
   }
   function round1(n) { return M.round(n * 10) / 10; }
   function isOpen(v) {
-    if (v === true || v === 1) return true;
+    if (v === true || v === 1 || v === 2) return true;
     if (v === false || v === 0) return false;
     var s = ST(v).toLowerCase();
     return s === 'open' || s === 'opened' || s === 'on' || s === '1' || s === 'true' || s.indexOf('开') !== -1;
   }
   function isOn(v) {
     return v === true || v === 1 || ST(v).toLowerCase() === 'on' || ST(v) === '1' || ST(v).indexOf('开') !== -1 || ST(v).indexOf('亮') !== -1;
+  }
+  // 着火判定（2.1.8）：只认转速，不认 engineStatus 数字本身。
+  // enginespeed 归一：>12000 / <0 / 16383 / 65535 都是车端无效值，当 0；
+  // rpm>0 且不是（status==2 且 rpm 在 695±1 内）为运转——status==2 时 695 转
+  // 是熄火后的残值，不是着火；engineSpeed 缺失时退回 engineStatus==2。
+  // 无 engineStatus 字段时返回 null（未获取），不猜。
+  function engineRunning(flat) {
+    var e = getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']);
+    if (e === undefined) return null;
+    var n = numVal(e), s = numVal(getField(flat, ['enginespeed']));
+    if (isNaN(s)) return n === 2;
+    if (s < 0 || s > 12000 || s === 16383 || s === 65535) s = 0;
+    return s > 0 && !(n === 2 && s > 694 && s < 696);
   }
 
   /* ---------- 页面切换 ---------- */
@@ -567,6 +596,8 @@
     pZ = 0; applyStageFx();
     window.scrollTo(0, 0);
     if (name === 'status') { fA = true; showPopup(); rS(false); if (window.Changan3D) TO(function () { window.dispatchEvent(new Event('resize')); }, 60); }
+    // 2.1.8：进控车页时车况超过 5 分钟未刷新就静默重拉一次（statusAt 由 rS 成功时记）。
+    if (name === 'control' && S.token && S.carId && DN() - (S.statusAt || 0) > 3e5) rS(false);
     if (name === 'location') loadLocation(false);
     if (name === 'trips') loadTrips();
     if (name === 'track' && trkS.pts.length) trkDraw();
@@ -613,15 +644,14 @@
       if (!res.ok || !res.token) { toast(res.message || '登录失败'); return; }
       saveTokens(res.token, res.refreshToken);
       saveExp(res.expiresIn);
-      if (window.CATV) window.CATV.uploadCurrent();
-      S.phone = phone; L.setItem(LS.phone, phone);
+      S.phone = phone; LW(LS.phone, phone);
       toast('登录成功');
       await loadCars();
       if (window.CATV) window.CATV.maybePrompt();
     } catch (e) { toast(e.message || '登录失败'); }
     finally { btn.disabled = false; tc(btn, '登录并绑定车辆'); }
   }
-  function wipeLogin() { var P = prefs(); ['changan_token', 'changan_refresh', 'changan_phone', LS.exp].forEach(function (k) { L.removeItem(k); try { if (P && P.remove) P.remove({ key: k }).catch(function () {}); } catch (e) {} }); }
+  function wipeLogin() { var P = prefs(); ['changan_token', 'changan_refresh', 'changan_phone', LS.exp].forEach(function (k) { LR(k); try { if (P && P.remove) P.remove({ key: k }).catch(function () {}); } catch (e) {} }); }
   function logout() {
     if (window.CATV) window.CATV.disable();
     fnBye();
@@ -650,9 +680,9 @@
   function carNameOf(c) {
     // C5：自定义车辆名（设置 → 车辆 → 车辆名称，存 changan_car_name）优先于接口返回的车名。
     var cn = null;
-    try { cn = L.getItem('changan_car_name'); } catch (e) {}
+    try { cn = LG('changan_car_name'); } catch (e) {}
     if (cn) return cn;
-    if (!c) return '未绑定车辆';
+    if (!c) return NB;
     return c.carName || c.seriesName || c.seriesCode || c.name || c.model || '我的车辆';
   }
   async function loadCars() {
@@ -670,7 +700,7 @@
       applyCarModel();
       reportLogin();
       if (!S.cars.length) {
-        sT('carName', '未绑定车辆');
+        sT('carName', NB);
         S.locked = null; rHA();
         if (window.Changan3D && window.Changan3D.reset) window.Changan3D.reset();
         renderStatus(null);
@@ -704,8 +734,8 @@
       var div = document.createElement('div');
       div.className = 'set-row';
       var name = carNameOf(c);
-      var plate = c.plateNo || c.plate || c.plateNumber || '未获取';
-      var vin = c.vin || c.vinCode || '未获取';
+      var plate = c.plateNo || c.plate || c.plateNumber || NA;
+      var vin = c.vin || c.vinCode || NA;
       var cur = ST(c.carId) === ST(S.carId);
       div.innerHTML = '<div class="set-txt"><b></b><span>' + esc(plate) + ' · VIN ' + esc(vin) + '</span></div>' + (cur ? '<span class="mini-btn" style="color:#b8f2d2;border-color:rgba(52,208,122,.45)">当前</span>' : '');
       tc(div.querySelector('b'), name);
@@ -733,17 +763,18 @@
     if (f) f.style.width = (52 + x) + 'px';
     if (animate) TO(function () { k.style.transition = ''; if (f) f.style.transition = ''; }, 450);
   }
-  // 门锁状态：原版 viewer3d.js 的 4 个门锁字段 driverDoorLock 等，1=已解锁，0=已锁。
-  // 之前用 isOn() 直接当“已锁”读反了：锁着车时解锁按钮被禁用。只认 doorlock 家族字段。
+  // 门锁状态：doorlock 家族 1=已解锁，0=已锁；locked / lockstatus 家族极性
+  // 相反，true/1=已锁。两类 key 分开处理，不混进同一个循环；含 doorlock 的
+  // key（如 driverDoorLocked）一律按 doorlock 极性读。
   function readLock(flat) {
-    var keys = Object.keys(flat), found = false, unlocked = false;
+    var keys = Object.keys(flat), found = false, unlocked = false, lk = null;
     for (var i = 0; i < keys.length; i++) {
-      if (keys[i].indexOf('doorlock') === -1) continue;
-      var v = flat[keys[i]];
+      var k = keys[i], v = flat[k];
       if (v === undefined || v === '' || v === null) continue;
-      found = true;
-      if (Number(v) === 1 || isOn(v)) unlocked = true;
+      if (k.indexOf('doorlock') !== -1) { found = true; if (Number(v) === 1 || isOn(v)) unlocked = true; }
+      else if (k.indexOf('locked') !== -1 || k.indexOf('lockstatus') !== -1) lk = v === true || Number(v) === 1 || ST(v) === 'true';
     }
+    if (lk !== null) return lk;
     return found ? !unlocked : null;
   }
   function rHA() {
@@ -932,7 +963,7 @@
     if (on) TO(function () { window.dispatchEvent(new Event('resize')); }, 60);
   }
   function setShow3d(on) {
-    try { L.setItem(LS.show3d, on ? '1' : '0'); } catch (e) {}
+    try { LW(LS.show3d, on ? '1' : '0'); } catch (e) {}
     applyShow3d();
   }
   function renderFlags(flat, has) {
@@ -942,12 +973,9 @@
     var items = [];
     if (b.doorFL) items.push('左前门开着');
     if (b.doorBL) items.push('左后门开着');
-    if (b.winFL || b.winFR || b.winBL || b.winBR) items.push('车窗开着');
-    else {
-      // 聚合字段 windowStatus：只有它时表示车窗有开合，不知道是哪一扇，只亮总提示
-      var ws = getField(flat, ['windowstatus']);
-      if (ws !== undefined && isOpen(ws)) items.push('车窗开着');
-    }
+    var w = b.winFL || b.winFR || b.winBL || b.winBR;
+    if (!w) { var ws = getField(flat, WS); if (ws !== undefined) w = isOpen(ws); }
+    if (w) items.push('车窗开着');
     if (b.sunroof) items.push('天窗开着');
     if (b.trunk) items.push('后备箱开着');
     if (!has || !items.length) { box.classList.add('hide'); box.innerHTML = ''; return; }
@@ -988,7 +1016,7 @@
   }
   // 油耗卡点切换：平均油耗（车端 fuelConsumption100km）/ 本次油耗（最新行程 oil，退回累计油耗），模式存 localStorage
   var OMK = 'changan_oil_mode';
-  function oilMode() { return L.getItem(OMK) === 'trip' ? 'trip' : 'avg'; }
+  function oilMode() { return LG(OMK) === 'trip' ? 'trip' : 'avg'; }
   function oilVal() { return oilMode() === 'trip' ? (S.oilTrip != null ? S.oilTrip : S.oilCum) : S.oilAvg; }
   function renderOil(anim) {
     var trip = oilMode() === 'trip', v = oilVal();
@@ -1007,23 +1035,11 @@
     return b;
   }
   /* ---------- 油量入场动画：进首页时进度条与数字一起从 0 动到当前值，约 0.6 秒 ----------
-     数字用现成的 rollNum(from=0)，条用 CSS 过渡；两者都是 0.6 秒、同一缓动，视觉上同步。 */
+     数字用现成的 rollNum(from=0)，条用 CSS 过渡；两者都是 0.6 秒、同一缓动，视觉上同步。
+     只在 renderStatus 里用一次，直接内联在调用点，不单立函数（省包体）。 */
   function homeVisible() {
     var p = QS('[data-pane="status"]');
     return !!p && !p.classList.contains(HD);
-  }
-  function playFuelIntro(fuelEl, fuelBar, num, pctW) {
-    rollNum(fuelEl, num, 0);
-    if (!fuelBar) return;
-    try {
-      fuelBar.style.transition = 'none';
-      fuelBar.style.width = '0%';
-      void fuelBar.offsetWidth; // 强制重排，让 0% 落实再开过渡，否则直接跳到终值
-      fuelBar.style.transition = '';
-    } catch (e) { fuelBar.style.width = '0%'; }
-    requestAnimationFrame(function () {
-      requestAnimationFrame(function () { fuelBar.style.width = pctW + '%'; });
-    });
   }
   function renderStatus(d) {
     var flat = flatten(d || {});
@@ -1055,7 +1071,20 @@
     }
     if (fuelUnit) tc(fuelUnit, fuelU);
     if (fuelNum === null) { setNum('sFuel', null); if (fuelBar) fuelBar.style.width = '0%'; }
-    else if (fA && homeVisible()) { playFuelIntro(fuelEl, fuelBar, fuelNum, fuelW); }
+    else if (fA && homeVisible()) {
+      rollNum(fuelEl, fuelNum, 0);
+      if (fuelBar) {
+        try {
+          fuelBar.style.transition = 'none';
+          fuelBar.style.width = '0%';
+          void fuelBar.offsetWidth; // 强制重排，让 0% 落实再开过渡，否则直接跳到终值
+          fuelBar.style.transition = '';
+        } catch (e) { fuelBar.style.width = '0%'; }
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () { fuelBar.style.width = fuelW + '%'; });
+        });
+      }
+    }
     else { rollNum(fuelEl, fuelNum); if (fuelBar) fuelBar.style.width = fuelW + '%'; }
     fA = false;
     // 续航：数字滚动；胎压/油耗/温度：进屏幕时从 0 滚动计数（数据随滚动生长）
@@ -1102,13 +1131,11 @@
     setNum('nbTripTotal', odo !== undefined && odo !== '' && !isNaN(numVal(odo)) ? numVal(odo) : null);
     // 锁状态 + 解锁/锁车按钮 + 滑动启动文案与滑钮位置
     S.locked = has ? readLock(flat) : null;
-    var engV0 = getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']);
-    S.engOn = engV0 !== undefined ? isOn(engV0) : false;
+    S.engOn = engineRunning(flat) === true;
     S.body = readBody(flat);
     rHA();
     // 3D 车模实时跟随
     if (window.Changan3D && window.Changan3D.setCarState) {
-      var engV = getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']);
       var drlV = pick(flat, ['drl', 'daytimerunninglight', 'daylight']);
       var lowV = pick(flat, ['lowbeam', 'low', 'headlight', 'light', 'lamp']);
       var highV = pick(flat, ['highbeam', 'high']);
@@ -1118,7 +1145,7 @@
       var spdV = getField(flat, ['speed']);
       var spd = parseFloat(spdV);
       window.Changan3D.setCarState({
-        engineOn: engV !== undefined && isOn(engV),
+        engineOn: S.engOn,
         drl: drlV !== undefined ? isOn(drlV) : undefined,
         lowBeam: lowV !== undefined ? isOn(lowV) : false,
         highBeam: highV !== undefined ? isOn(highV) : false,
@@ -1126,12 +1153,12 @@
         driving: !isNaN(spd) && spd > 0,
         speedKmh: isNaN(spd) ? 0 : spd,
         tirePressures: readTires(flat),
-        body: readBody(flat)
+        body: S.body
       });
     }
     // 空调设定温度（只读）
     var acOn = pick(flat, ['airstatus', 'acstatus', 'airconditionstatus']);
-    if (acOn !== undefined) { S.airOn = isOn(acOn); L.setItem(LS.air, S.airOn ? '1' : '0'); rA(); }
+    if (acOn !== undefined) { S.airOn = isOn(acOn); LW(LS.air, S.airOn ? '1' : '0'); rA(); }
     // 控车开关状态
     syncControlStates(flat, has);
     sT('controlSub', carNameOf(car) + (S.carId ? '' : ' · 未绑定车辆'));
@@ -1141,12 +1168,7 @@
   function readTires(flat) {
     // 胎压真实字段（kPa）：lfTyrePressure / rfTyrePressure / lrTyrePressure / rrTyrePressure。
     // 注意是 tyre（英式拼法），不是 tire；精确匹配，别用子串（子串会把状态位 0 当胎压）。
-    function num(v) { var n = numVal(v); return isNaN(n) ? null : M.round(n * 10) / 10; }
-    var fl = num(getField(flat, ['lftyrepressure']));
-    var fr = num(getField(flat, ['rftyrepressure']));
-    var rl = num(getField(flat, ['lrtyrepressure']));
-    var rr = num(getField(flat, ['rrtyrepressure']));
-    return [fl, fr, rl, rr];
+    return ['lftyrepressure', 'rftyrepressure', 'lrtyrepressure', 'rrtyrepressure'].map(function (k) { var n = numVal(getField(flat, [k])); return isNaN(n) ? null : M.round(n * 10) / 10; });
   }
   // 车门/车窗/天窗/后备箱开合（1=开，0=关），驱动 3D 模型动画
   // 精确字段名候选表（flat 的 key 已全小写）：一律精确匹配，绝不用子串 pick。
@@ -1156,37 +1178,27 @@
   // （doorFL=1），窗反而认不出来（winFL=0）；结果还随服务端字段顺序变。
   // 修法：门/窗/天窗/后备箱各走自己的精确候选表，窗表里明确列出一体字段名；
   // 门匹配时再加一道防护：含 window 的 key 一律跳过。
+  function sn(b, s) { var o = []; b.forEach(function (x) { s.forEach(function (y) { o.push(x + y); }); }); return o; }
+  var WS = ['windowstatus'];
   var BODY_FIELDS = {
-    doorFL: ['frontleftdoor', 'leftfrontdoor', 'driverdoor', 'lfdoor'],
-    doorFR: ['frontrightdoor', 'rightfrontdoor', 'passengerdoor', 'rfdoor'],
-    doorBL: ['rearleftdoor', 'leftreardoor', 'lrdoor'],
-    doorBR: ['rearrightdoor', 'rightreardoor', 'rrdoor'],
-    winFL: ['frontleftwindow', 'leftfrontwindow', 'driverwindow', 'flwindow', 'frontleftdoorwindow', 'leftfrontdoorwindow', 'driverdoorwindow'],
-    winFR: ['frontrightwindow', 'rightfrontwindow', 'passengerwindow', 'frwindow', 'frontrightdoorwindow', 'rightfrontdoorwindow', 'passengerdoorwindow'],
-    winBL: ['rearleftwindow', 'leftrearwindow', 'rlwindow', 'rearleftdoorwindow', 'leftreardoorwindow'],
-    winBR: ['rearrightwindow', 'rightrearwindow', 'rrwindow', 'rearrightdoorwindow', 'rightreardoorwindow'],
-    sunroof: ['sunroof', 'skylight', 'dormer', 'sunroofstatus', 'skylightstatus'],
+    doorFL: sn(['frontleft', 'leftfront', 'driver', 'lf'], ['door']),
+    doorFR: sn(['frontright', 'rightfront', 'passenger', 'rf'], ['door']),
+    doorBL: sn(['rearleft', 'leftrear', 'lr'], ['door']),
+    doorBR: sn(['rearright', 'rightrear', 'rr'], ['door']),
+    winFL: sn(['frontleft', 'leftfront', 'driver', 'diver', 'fl'], ['window', 'doorwindow', 'windowstatus', 'doorwindowstatus']),
+    winFR: sn(['frontright', 'rightfront', 'passenger', 'fr'], ['window', 'doorwindow', 'windowstatus', 'doorwindowstatus']),
+    winBL: sn(['rearleft', 'leftrear', 'rl'], ['window', 'doorwindow', 'windowstatus', 'doorwindowstatus']),
+    winBR: sn(['rearright', 'rightrear', 'rr'], ['window', 'doorwindow', 'windowstatus', 'doorwindowstatus']),
+    sunroof: sn(['sunroof', 'skylight', 'dormer', 'skywindow', 'skywindows'], ['', 'status']),
     trunk: ['trunk', 'tailgate', 'boot', 'luggagedoor', 'trunkdoor']
   };
-  // 精确取字段：key 全等于目标，或以 '.' + 目标结尾（扁平化后的嵌套 key）。
-  // isDoor 时排除含 window 的 key——门字段绝不能取门窗一体字段的值。
-  function bodyVal(flat, names, isDoor) {
-    var keys = Object.keys(flat);
-    for (var i = 0; i < names.length; i++) {
-      var n = names[i];
-      for (var j = 0; j < keys.length; j++) {
-        if (keys[j] === n || keys[j].slice(-(n.length + 1)) === '.' + n) {
-          if (isDoor && keys[j].indexOf('window') !== -1) continue;
-          return flat[keys[j]];
-        }
-      }
-    }
-    return undefined;
-  }
+  // getField 的 skipWin=true 即旧 bodyVal 的 isDoor 防护：含 window 的 key
+  // 一律跳过，门字段绝不能取门窗一体字段的值（精确匹配本身已不会误取，
+  // 这里是多一道防线；两函数合并省包体，行为不变）。
   function readBody(flat) {
     function st(names, isDoor) {
-      var v = bodyVal(flat, names, isDoor);
-      if (v === undefined) return 0;
+      var v = getField(flat, names, isDoor);
+      if (v === undefined) return null;
       return isOpen(v) ? 1 : 0;
     }
     return {
@@ -1204,27 +1216,37 @@
   }
   function syncControlStates(flat, has) {
     var lk = readLock(flat);
-    setCtl('cs-LockDoor', !has || lk === null ? '未获取' : (lk ? '已锁车' : '未锁车'));
-    setCtl('cs-UnLockDoor', !has || lk === null ? '未获取' : (lk ? '已锁车' : '已解锁'));
+    sT('cs-LockDoor', !has || lk === null ? NA : (lk ? '已锁车' : '未锁车'));
+    sT('cs-UnLockDoor', !has || lk === null ? NA : (lk ? '已锁车' : '已解锁'));
     // 车窗/天窗走同一份 readBody 精确映射，不再子串 pick；只有聚合字段 windowStatus
-    // 时才用它兜底（不知道是哪一扇，只知道有开合）
+    // 时才用它兜底（不知道是哪一扇，只知道有开合）。readBody 缺失返回 null，
+    // 0=已关，null=未获取，两者不再混成一个 0。
     var bd = readBody(flat);
-    var winOpen = bd.winFL || bd.winFR || bd.winBL || bd.winBR;
-    var winKnown = winOpen || getField(flat, ['windowstatus']) !== undefined;
-    ['cs-OpenWindow', 'cs-CloseWindow', 'cs-WindowSlit'].forEach(function (id) {
-      setCtl(id, !has || !winKnown ? '未获取' : (winOpen || isOpen(getField(flat, ['windowstatus'])) ? '车窗已开' : '车窗已关'));
-    });
-    var sunKnown = bd.sunroof || getField(flat, BODY_FIELDS.sunroof) !== undefined;
-    ['cs-SkyWindowLiftUp', 'cs-OpenDormer', 'cs-CloseDormer'].forEach(function (id) {
-      setCtl(id, !has || !sunKnown ? '未获取' : (bd.sunroof ? '天窗已开' : '天窗已关'));
-    });
-    var eng = getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']);
-    setCtl('cs-OpenEngine', !has || eng === undefined ? '未获取' : (isOn(eng) ? '发动机运行中' : '发动机已熄火'));
-    setCtl('cs-CloseEngine', !has || eng === undefined ? '未获取' : (isOn(eng) ? '发动机运行中' : '发动机已熄火'));
-    setCtl('cs-RemoteSearchCar', '待执行');
-    setCtl('cs-FlashLight', '待执行');
+    var winOpen = !!(bd.winFL || bd.winFR || bd.winBL || bd.winBR);
+    var winKnown = winOpen || bd.winFL !== null || bd.winFR !== null || bd.winBL !== null || bd.winBR !== null || getField(flat, WS) !== undefined;
+    var winTx = !has || !winKnown ? NA : (winOpen || isOpen(getField(flat, WS)) ? '车窗已开' : '车窗已关');
+    sT('cs-OpenWindow', winTx); sT('cs-CloseWindow', winTx); sT('cs-WindowSlit', winTx);
+    // 天窗多值枚举：2=全开，1=翘起，0=已关（1=翘起是按枚举习惯的映射，
+    // 真实字段语义待真机原始数据页核对）；缺失为 null。
+    // 注意：readBody 为保 3D（viewer3d 用 ===1 判开合）把 2 归一成 1，
+    // 这里直接读 bodyVal 原始值做三态映射。
+    var sunV = getField(flat, BODY_FIELDS.sunroof);
+    var sunT = sunV === undefined ? null : (numVal(sunV) === 2 ? '全开' : (isOpen(sunV) ? '翘起' : '已关'));
+    var sunTx = !has || sunT === null ? NA : '天窗' + sunT;
+    sT('cs-SkyWindowLiftUp', sunTx); sT('cs-OpenDormer', sunTx); sT('cs-CloseDormer', sunTx);
+    var eng = engineRunning(flat);
+    var engTx = !has || eng === null ? NA : (eng ? '发动机运行中' : '发动机已熄火');
+    sT('cs-OpenEngine', engTx); sT('cs-CloseEngine', engTx);
+    sT('cs-RemoteSearchCar', '待执行');
+    sT('cs-FlashLight', '待执行');
+    // 首页常驻状态行：锁/发动机/窗/天窗/门各一格，恒显示，缺失显示未获取，不造假数据。
+    var hr = $('hsRow');
+    if (hr) {
+      var dOpen = !!(bd.doorFL || bd.doorFR || bd.doorBL || bd.doorBR);
+      var dKnown = dOpen || bd.doorFL !== null || bd.doorFR !== null || bd.doorBL !== null || bd.doorBR !== null;
+      hr.innerHTML = [['锁', !has || lk === null ? NA : (lk ? '已锁' : '未锁')], ['发动机', !has || eng === null ? NA : (eng ? '运行中' : '已熄火')], ['车窗', winTx.replace('车窗', '')], ['天窗', !has || sunT === null ? NA : sunT], ['门', !has || !dKnown ? NA : (dOpen ? '有门开着' : '已关')]].map(function (c) { return '<span class="flag">' + c[0] + ' ' + c[1] + '</span>'; }).join('');
+    }
   }
-  function setCtl(id, v) { sT(id, v); }
   // 车况读不到时把行驶状态清零：没有新鲜数据就不认行驶，旧速度不能让轮胎一直空转。
   function resetDriving() {
     if (window.Changan3D && window.Changan3D.setCarState) window.Changan3D.setCarState({ driving: false, speedKmh: 0 });
@@ -1235,6 +1257,7 @@
       var res = await cc('status', { carId: S.carId });
       if (!res.ok) { resetDriving(); if (showToast) toast(res.message || '车况读取失败'); return; }
       S.statusData = res.data || null;
+      S.statusAt = DN();
       renderStatus(S.statusData);
     } catch (e) { resetDriving(); if (showToast) toast(e.message || '车况读取失败'); }
   }
@@ -1242,7 +1265,7 @@
   /* ---------- 控车执行（二次确认 + PIN） ---------- */
   function askConfirm(cmd, label, done) {
     // C2 二次确认总开关（默认开）：关掉则不弹确认框，直接执行。开关在设置页，features209.js 里。
-    if (L.getItem('changan_confirm') === '0') { done(true); return; }
+    if (LG('changan_confirm') === '0') { done(true); return; }
     sT('confirmTitle', '确认' + label + '？');
     sT('confirmText', '将对车辆「' + carNameOf(cC()) + '」执行：' + label + '。');
     show($('confirmModal'));
@@ -1280,7 +1303,7 @@
   }
   async function runControl(cmd, label, btn, after) {
     if (ALLOWED.indexOf(cmd) === -1) { toast('不支持的指令'); if (after) after(); return; }
-    if (!S.carId) { toast('未绑定车辆'); if (after) after(); return; }
+    if (!S.carId) { toast(NB); if (after) after(); return; }
     askConfirm(cmd, label, function (ok) {
       if (!ok) { if (after) after(); return; }
       askPin(async function (pin) {
@@ -1293,24 +1316,27 @@
             // B7：wrapCall 已按操作记录轮询出最终回执（res._verdict/_verdictOk）时直接用它；
             // 没轮询到（模块未加载/记录接口不可用）时走老的单次 controlStatus 查询兜底。
             var vd = res._verdict, vOk = res._verdictOk;
-            toast(label + '：' + (vd || res.result || '已下发'));
-            if(cmd==='LockDoor'||cmd==='UnLockDoor'){S.locked=cmd==='LockDoor';rHA();}
+            // 已下发但结果未确认（下发超时/轮询无回执）：不报“网络请求失败”，
+            // 报“已下发，车端确认中”，让用户去操作记录看最终结果。
+            toast(res._uncertain ? UC : label + '：' + (vd || res.result || '已下发'));
+            if(cmd===LD||cmd===UD){S.locked=cmd===LD;rHA();}
             if (res.taskId && !vd) {
               try {
                 var st = await cc('controlStatus', { carId: S.carId, taskId: res.taskId });
                 if (st.ok && st.handleStatus) toast(label + '：' + (st.handleStatus === 'Completed' ? '成功' : st.desc || st.handleStatus));
               } catch (e) { /* 状态查询失败不报错，指令已下发 */ }
             }
-            setCtl('cs-' + cmd, vd ? (vOk === false ? '失败：' + vd : vd) : ('已执行：' + (res.result || '已下发')));
+            sT('cs-' + cmd, vd ? (vOk === false ? '失败：' + vd : vd) : ('已执行：' + (res.result || '已下发')));
             if (btn) { btn.classList.add(vd && vOk === false ? 'fail' : 'done'); TO(function () { btn.classList.remove('done'); btn.classList.remove('fail'); }, 2600); }
             rS(false);
-          } else {
+          } else if (res._uncertain) { toast(UC); }
+          else {
             if (/PIN|pin|密码/i.test(res.message || '')) SG.removeItem(SS.pin);
-            failToast(res.message || '执行失败');
-            setCtl('cs-' + cmd, '执行失败');
+            failToast(res.message || EF);
+            sT('cs-' + cmd, EF);
             if (btn) { btn.classList.add('fail'); TO(function () { btn.classList.remove('fail'); }, 2600); }
           }
-        } catch (e) { failToast(e.message || '执行失败'); }
+        } catch (e) { failToast(e.message || EF); }
         finally { hide($(BO)); ringStop(); if (btn) btn.classList.remove('busy'); if (after) after(); }
       });
     });
@@ -1332,7 +1358,7 @@
       S.locData = d;
       var flat = flatten(d);
       var addr = pick(flat, ['address', 'addr', 'addrdsc', 'addrdesc', 'formattedaddress', 'location', 'pos']);
-      var addrTxt = addr !== undefined && addr !== '' ? fmt(addr) : '未获取';
+      var addrTxt = addr !== undefined && addr !== '' ? fmt(addr) : NA;
       sT('locAddr', addrTxt);
       sT('nbLocAddr', addrTxt);
       // 经纬度：原版轨迹取 lng/lon/x/gcjLng、lat/y/gcjLat；0,0 表示没定位
@@ -1347,14 +1373,14 @@
       var tm = pick(flat, ['updatetime', 'gpstime', 'gpstimestamp', 'locationtime', 'time', 'timestamp']);
       sT('locTime', tm !== undefined && tm !== '' ? fmt(tm) : '--');
       if (res && res.ok) sT('locNote', hasCoord ? '' : '车辆未上报定位（停放状态下可能无新坐标）。');
-      else sT('locNote', '定位失败：' + ((res && res.message) || '网络请求失败') + '（位置接口暂不可用时显示未获取）');
+      else sT('locNote', '定位失败：' + ((res && res.message) || NETERR) + '（位置接口暂不可用时显示未获取）');
       var btn = $('locMapBtn');
       if (hasCoord) {
         btn.onclick = function () { window.open('https://uri.amap.com/marker?position=' + lng + ',' + lat + '&name=' + encodeURIComponent('车辆位置'), '_blank'); };
       } else {
         btn.onclick = function () { toast('暂无坐标'); };
       }
-    if ((!res || !res.ok) && showToast) toast((res && res.message) || '网络请求失败');
+    if ((!res || !res.ok) && showToast) toast((res && res.message) || NETERR);
     // 2.0.9：定位到手通知 features209.js（瓦片地图、停车时长）。
     var hl = HK('onLoc'); if (hl) hl();
   }
@@ -1377,7 +1403,7 @@
   }
   function renderTripList(trips, err) {
     var box = $('tripList');
-    if (!trips) { box.innerHTML = '<p class="muted">' + esc(err || '未获取') + '</p>'; return; }
+    if (!trips) { box.innerHTML = '<p class="muted">' + esc(err || NA) + '</p>'; return; }
     if (!trips.length) { box.innerHTML = '<p class="muted">当日无行程</p>'; setNum('nbTripKm', null); S.oilTrip = null; S.lastTripEnd = null; if (oilMode() === 'trip') renderOil(S.grown); return; }
     S.oilTrip = tripOilOf(trips);
     // B6 停车时长：最近一次行程的结束时间（字符串直接比大小，格式统一为 YYYY-MM-DD HH:mm:ss）。
@@ -1399,8 +1425,8 @@
       var div = document.createElement('div');
       div.className = 'trip-item';
       div.innerHTML = '<div class="t1"><span></span><span class="num"></span></div><div class="t2"></div>';
-      tc(div.querySelector('.t1 span'), time === '未获取' ? '行程' : time);
-      tc(div.querySelector('.t1 .num'), mile === '未获取' ? '' : mile + ' km');
+      tc(div.querySelector('.t1 span'), time === NA ? '行程' : time);
+      tc(div.querySelector('.t1 .num'), mile === NA ? '' : mile + ' km');
       tc(div.querySelector('.t2'), fc == null ? '油耗：未获取' : '油耗：' + round1(fc) + ' L/100km');
       ae(div, 'click', function () { openTrk(t); });
       box.appendChild(div);
@@ -1408,7 +1434,7 @@
   }
   function renderHistory(list, err) {
     var box = $('historyList');
-    if (!list) { box.innerHTML = '<p class="muted">' + esc(err || '未获取') + '</p>'; return; }
+    if (!list) { box.innerHTML = '<p class="muted">' + esc(err || NA) + '</p>'; return; }
     if (!list.length) { box.innerHTML = '<p class="muted">暂无操作记录</p>'; return; }
     box.innerHTML = '';
     list.slice(0, 20).forEach(function (h) {
@@ -1418,8 +1444,8 @@
       var div = document.createElement('div');
       div.className = 'hist-item';
       div.innerHTML = '<div class="t1"><span></span><span class="num"></span></div>';
-      tc(div.querySelector('.t1 span'), name === '未获取' ? '操作' : name);
-      tc(div.querySelector('.t1 .num'), time === '未获取' ? '' : time);
+      tc(div.querySelector('.t1 span'), name === NA ? '操作' : name);
+      tc(div.querySelector('.t1 .num'), time === NA ? '' : time);
       box.appendChild(div);
     });
   }
@@ -1536,7 +1562,7 @@
     trkS.meta = { day: day, mile: (!isNaN(mile) ? round1(mile) : null), fc: fc != null ? round1(fc) : null, mins: mins };
     var box = $('trackInfo');
     if (!box) return;
-    var vals = [day, (!isNaN(mile) ? round1(mile) + ' km' : '未获取'), (fc != null ? round1(fc) + ' L/100km' : '未获取'), (mins != null ? mins + ' 分钟' : '未获取')];
+    var vals = [day, (!isNaN(mile) ? round1(mile) + ' km' : NA), (fc != null ? round1(fc) + ' L/100km' : NA), (mins != null ? mins + ' 分钟' : NA)];
     var labs = ['日期', '里程', '百公里油耗', '时长'];
     box.innerHTML = vals.map(function (v, i) { return '<div class="track-cell"><b>' + v + '</b><span>' + labs[i] + '</span></div>'; }).join('');
   }
@@ -1575,10 +1601,10 @@
     drawTrk(ctx, trkS.pts, W - 96, 620, 28);
     ctx.restore();
     var rows = [
-      ['日期', m.day || '未获取'],
-      ['里程', m.mile != null ? m.mile + ' km' : '未获取'],
-      ['百公里油耗', m.fc != null ? m.fc + ' L/100km' : '未获取'],
-      ['时长', m.mins != null ? m.mins + ' 分钟' : '未获取']
+      ['日期', m.day || NA],
+      ['里程', m.mile != null ? m.mile + ' km' : NA],
+      ['百公里油耗', m.fc != null ? m.fc + ' L/100km' : NA],
+      ['时长', m.mins != null ? m.mins + ' 分钟' : NA]
     ];
     var y = 872;
     ctx.font = '500 30px -apple-system, sans-serif';
@@ -1630,7 +1656,7 @@
   function setSeat(el, v) { if (!el) return; el.classList.toggle('on', v > 0); tc(el.querySelector('span'), v === 0 ? '关' : v + ' 档'); }
   function setToggleBtn(el, on) { if (!el) return; el.classList.toggle('on', !!on); tc(el.querySelector('span'), on ? '开' : '关'); }
   async function toggleAir(force) {
-    if (!S.carId) { toast('未绑定车辆'); return; }
+    if (!S.carId) { toast(NB); return; }
     var target = force !== undefined ? force : !S.airOn;
     // 2.0.9：通道/温度/PIN 全在 features209.js 的 wrapAir 里处理（默认开放/24℃，
     // 官方通道才问 PIN）；这里只调一次 callChangan 并按轮询回执（_verdict）定状态。
@@ -1640,13 +1666,15 @@
       if (res.cancelled) return;
       if (res.ok) {
         if (res._verdictOk === false) { failToast((target ? '开启空调失败：' : '关闭空调失败：') + (res._verdict || '车端执行失败')); }
+        else if (res._uncertain) { toast(UC); }
         else if (res._verdict === 'timeout') { toast('已下发，车端未回执，去操作记录查看'); }
         else {
-          S.airOn = target; L.setItem(LS.air, target ? '1' : '0');
+          S.airOn = target; LW(LS.air, target ? '1' : '0');
           rA(); toast(target ? '空调已开启' : '空调已关闭');
           rS(false);
         }
-      } else {
+      } else if (res._uncertain) { toast(UC); }
+      else {
         var m = res.message || '空调操作失败';
         // B2：官方报权限类错误时提示切开放（wrapCall 已加过的不再重复加）。
         if (/权限|优享|开通|会员|订购/.test(m) && m.indexOf('切开放') === -1) m += '；这个账号没有官方通道权限，可以切开放试试';
@@ -1658,7 +1686,7 @@
 
   /* ---------- 日夜主题：浅色 / 深色 / 跟随系统，真正换主题 ---------- */
   function applyTheme() {
-    var pref = L.getItem(LS.theme) || 'auto';
+    var pref = LG(LS.theme) || 'auto';
     var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
     var light = pref === 'light' || (pref === 'auto' && mq && mq.matches);
     document.documentElement.classList.toggle('lt', light);
@@ -1669,12 +1697,12 @@
   function watchSystemTheme() {
     if (!window.matchMedia) return;
     var mq = window.matchMedia('(prefers-color-scheme: light)');
-    var fn = function () { if ((L.getItem(LS.theme) || 'auto') === 'auto') applyTheme(); };
+    var fn = function () { if ((LG(LS.theme) || 'auto') === 'auto') applyTheme(); };
     if (mq.addEventListener) ae(mq, 'change', fn);
     else if (mq.addListener) mq.addListener(fn);
   }
   function applyWallpaper() {
-    var w = L.getItem(LS.wallpaper);
+    var w = LG(LS.wallpaper);
     var el = $('wallpaper');
     if (!el) return;
     if (w) { el.style.backgroundImage = 'url(' + w + ')'; }
@@ -1690,7 +1718,7 @@
       var b = document.createElement('button');
       b.type = 'button';
       b.className = ST(c.carId) === ST(S.carId) ? 'on' : '';
-      var plate = c.plateNo || c.plate || c.plateNumber || '未获取';
+      var plate = c.plateNo || c.plate || c.plateNumber || NA;
       b.innerHTML = '<span></span><small>' + esc(plate) + '</small>';
       tc(b.querySelector('span'), carNameOf(c));
       ae(b, 'click', function () {
@@ -1724,7 +1752,7 @@
       TO(function () { knob.style.transition = ''; if (fill) fill.style.transition = ''; }, 450);
     }
     ae(knob, 'pointerdown', function (e) {
-      if (!S.carId) { toast('未绑定车辆'); return; }
+      if (!S.carId) { toast(NB); return; }
       dragging = true; slideDrag = true; startX = e.clientX;
       max = M.max(0, track.clientWidth - knob.clientWidth);
       startDx = S.engOn ? max : 0; dx = startDx;
@@ -1815,7 +1843,7 @@
 
   /* ---------- 控车方形卡片：数据驱动生成（省包体），图标为线性 SVG 路径 ---------- */
   var CTL = [
-    ['车锁', [['LockDoor', '锁车', '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'], ['UnLockDoor', '解锁', '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.3"/>']]],
+    ['车锁', [[LD, '锁车', '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'], [UD, '解锁', '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.3"/>']]],
     ['车窗', [['OpenWindow', '打开车窗', '<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M12 16v-6M9 13l3-3 3 3"/>'], ['CloseWindow', '关闭车窗', '<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M12 9v6M9 12l3 3 3-3"/>'], ['WindowSlit', '车窗留缝', '<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M5 10h14"/><path d="M9 7h6"/>']]],
     ['天窗', [['OpenDormer', '打开天窗', '<rect x="3" y="7" width="18" height="10" rx="3"/><path d="M3 12h9"/>'], ['CloseDormer', '关闭天窗', '<rect x="3" y="7" width="18" height="10" rx="3"/><path d="M7 12h10"/>'], ['SkyWindowLiftUp', '天窗翘起', '<rect x="3" y="9" width="18" height="8" rx="3"/><path d="M8 9l8-4"/>']]],
     ['发动机', [['OpenEngine', '远程启动', '<path d="M12 3v8"/><path d="M6.3 6.5a8 8 0 1 0 11.4 0"/>'], ['CloseEngine', '熄火', '<path d="M12 3v8"/><path d="M6.3 6.5a8 8 0 1 0 11.4 0"/><path d="M4 4l16 16"/>']]],
@@ -1834,7 +1862,7 @@
       g[1].forEach(function (c) {
         var b = document.createElement('button');
         b.type = 'button'; b.className = 'ctl-sq'; b.dataset.cmd = c[0]; b.dataset.label = c[1]; b.tabIndex = 0;
-        b.innerHTML = '<span class="ctl-sq-ico"><svg viewBox="0 0 24 24">' + c[2] + '</svg></span><b>' + c[1] + '</b><span id="cs-' + c[0] + '">' + (c[0] === 'RemoteSearchCar' || c[0] === 'FlashLight' ? '待执行' : '未获取') + '</span>';
+        b.innerHTML = '<span class="ctl-sq-ico"><svg viewBox="0 0 24 24">' + c[2] + '</svg></span><b>' + c[1] + '</b><span id="cs-' + c[0] + '">' + (c[0] === 'RemoteSearchCar' || c[0] === 'FlashLight' ? '待执行' : NA) + '</span>';
         grid.appendChild(b);
       });
       card.appendChild(grid);
@@ -1849,7 +1877,7 @@
 
   /* ---------- 回前台刷新：切后台超 5 分钟回来静默刷车况+定位；PIN/确认弹层打开时不刷 ---------- */
   var hidAt=0;
-  async function backFg(){if(hidAt&&DN()-hidAt>3e5){hidAt=0;if(S.token&&S.carId&&!QS('.modal:not(.hidden)')){var fv=await freshVault();if(fv==='dead'){sessionExpired();return;}if(!fv)await ensureFresh();rS(false);loadLocation(false);}}}
+  async function backFg(){if(hidAt&&DN()-hidAt>3e5){hidAt=0;if(S.token&&S.carId&&!QS('.modal:not(.hidden)')){var fv=await freshVault();if(fv==='dead'){if(window.CATV)window.CATV.disable();fv=false;}if(!fv)await ensureFresh();rS(false);loadLocation(false);}}}
   ae(document, 'visibilitychange',function(){if(document.hidden)hidAt=DN();else backFg()});
   ae(window, 'pageshow',backFg);
   /* ---------- 绑定 ---------- */
@@ -1867,7 +1895,7 @@
       if (S.statusData) renderStatus(S.statusData);
     });
     ae($('statOil'), 'click', function () {
-      L.setItem(OMK, oilMode() === 'trip' ? 'avg' : 'trip');
+      LW(OMK, oilMode() === 'trip' ? 'avg' : 'trip');
       renderOil(true);
     });
     ae($('refreshBtn'), 'click', function () { var b = $('refreshBtn'); b.disabled = true; rS(true); loadLocation(false); loadTrips(); TO(function () { b.disabled = false; }, 1500); });
@@ -1883,7 +1911,7 @@
     var s3 = $('show3dBtn'); if (s3) ae(s3, 'click', function () { setShow3d(!show3dEnabled()); });
     var rl = $('resetLayoutBtn');
     if (rl) ae(rl, 'click', function () {
-      try { L.removeItem(LS.layout); } catch (e) {}
+      try { LR(LS.layout); } catch (e) {}
       HL = loadHomeLayout(); applyHomeLayout(); toast('已恢复首页默认布局');
     });
     ae($('carNameBtn'), 'click', function (e) { e.stopPropagation(); toggleCarMenu(); });
@@ -1892,8 +1920,8 @@
       if (m && !m.classList.contains(HD) && !e.target.closest('#carMenu') && !e.target.closest('#carNameBtn')) hide(m);
     });
     // 首页大卡片：解锁 / 锁车点按执行；车窗留缝 / 天窗点按执行；空调页面跳空调页
-    ae($('unlockBtn'), 'click', function () { runControl('UnLockDoor', '解锁', $('unlockBtn')); });
-    ae($('lockBtn'), 'click', function () { runControl('LockDoor', '锁车', $('lockBtn')); });
+    ae($('unlockBtn'), 'click', function () { runControl(UD, '解锁', $('unlockBtn')); });
+    ae($('lockBtn'), 'click', function () { runControl(LD, '锁车', $('lockBtn')); });
     ae($('slitBtn'), 'click', function () { runControl('WindowSlit', '车窗留缝', $('slitBtn')); });
     ae($('sunroofBtn'), 'click', function () { runControl('OpenDormer', '打开天窗', $('sunroofBtn')); });
     ae($('airPageBtn'), 'click', function () { sP('air'); });
@@ -1946,7 +1974,7 @@
     ae($('trackShareBtn'), 'click', shareTrk);
     // 主题与壁纸
     QA('#themeSeg button').forEach(function (b) {
-      ae(b, 'click', function () { L.setItem(LS.theme, b.dataset.theme); applyTheme(); });
+      ae(b, 'click', function () { LW(LS.theme, b.dataset.theme); applyTheme(); });
     });
     ae($('wallpaperBtn'), 'click', function () { $('wallpaperInput').click(); });
     ae($('wallpaperInput'), 'change', function (e) {
@@ -1954,12 +1982,12 @@
       if (!f) return;
       var rd = new FileReader();
       rd.onload = function () {
-        try { L.setItem(LS.wallpaper, rd.result); } catch (err) { toast('图片太大，存不下'); return; }
+        try { LW(LS.wallpaper, rd.result); } catch (err) { toast('图片太大，存不下'); return; }
         applyWallpaper(); toast('背景已更换');
       };
       rd.readAsDataURL(f);
     });
-    ae($('wallpaperResetBtn'), 'click', function () { L.removeItem(LS.wallpaper); applyWallpaper(); toast('已恢复默认背景'); });
+    ae($('wallpaperResetBtn'), 'click', function () { LR(LS.wallpaper); applyWallpaper(); toast('已恢复默认背景'); });
     // 卡密验证页
     var gb = $('gateBtn'); if (gb) ae(gb, 'click', gateVerify);
     var gi = $('gateInput');
@@ -2045,10 +2073,10 @@
     }, 1000);
   }
   function spSaved() {
-    try { var c = JSON.parse(L.getItem('changan_splash_cfg') || 'null'); if (c && typeof c === OB) return c; } catch (e) {}
+    try { var c = JSON.parse(LG('changan_splash_cfg') || 'null'); if (c && typeof c === OB) return c; } catch (e) {}
     return null;
   }
-  function spSave(cfg) { try { L.setItem('changan_splash_cfg', JS(cfg)); } catch (e) {} }
+  function spSave(cfg) { try { LW('changan_splash_cfg', JS(cfg)); } catch (e) {} }
   function spShowAd(ad) {
     if (!ad || !ad.image) return;
     var box = $('splashAd'), img = $('splashAdImg');
@@ -2091,7 +2119,7 @@
     rA();
     fnInit();
     await restorePrefs();
-    if (S.token) { var fv = await freshVault(); if (fv === 'dead') sessionExpired(); else { if (!fv) await ensureFresh(); loadCars(); if (window.CATV) window.CATV.maybePrompt(); } } else { setLoggedIn(false); endSplash(); }
+    if (S.token) { var fv = await freshVault(); if (fv === 'dead') { if (window.CATV) window.CATV.disable(); fv = false; } if (!fv) await ensureFresh(); loadCars(); if (window.CATV) window.CATV.maybePrompt(); } else { setLoggedIn(false); endSplash(); }
     TO(function () { if (!splash) return; if (S.token) { if (netDown) netWait(); } else { endSplash(); setLoggedIn(false); } }, 9e3);
   }
   if (document.readyState === 'loading') ae(document, 'DOMContentLoaded', init);

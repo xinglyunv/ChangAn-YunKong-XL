@@ -409,7 +409,7 @@
   var CTRL_DEADLINE_MS = 20000;
   var CTRL_TIMEOUT_MSG = '控制超时，请检查网络后重试';
   function ctrlTimeout() { var e = new Error(CTRL_TIMEOUT_MSG); e._ctrlTimeout = true; return e; }
-  function isCtrlTimeout(e) { return !!e && (e._ctrlTimeout === true || e.message === '请求超时'); }
+  function isCtrlTimeout(e) { return !!e && (e._ctrlTimeout === true || e.message === '请求超时' || e.name === 'AbortError' || /abort/i.test(e.message || '')); }
   function raceCtrl(p, deadline) {
     var left = deadline - Date.now();
     if (left <= 0) return Promise.reject(ctrlTimeout());
@@ -426,14 +426,14 @@
     var deadline = Date.now() + CTRL_DEADLINE_MS;
     var t1 = Date.now(), pinRes, keyRes, ex;
     try { pinRes = await raceCtrl(postForm(INCALL + '/app2/api/control/createPinVerifyCode', form({ token: p.token })), deadline); }
-    catch (e) { ulog('ctrl', 'pin fail ' + (Date.now() - t1) + 'ms' + (isCtrlTimeout(e) ? ' 超时' : '')); throw isCtrlTimeout(e) ? ctrlTimeout() : e; }
-    ulog('ctrl', 'pin ' + (pinRes.code === 0 ? 'ok' : 'fail') + ' ' + (Date.now() - t1) + 'ms');
+    catch (e) { ulog('ctrl', 'direct pin fail ' + (Date.now() - t1) + 'ms' + (isCtrlTimeout(e) ? ' 超时' : '') + ' ' + (e && e.message || '')); throw isCtrlTimeout(e) ? ctrlTimeout() : e; }
+    ulog('ctrl', 'direct pin ' + (pinRes.code === 0 ? 'ok' : 'fail ' + failDetail(pinRes)) + ' ' + (Date.now() - t1) + 'ms');
     if (pinRes.code !== 0) throw new Error(pinRes.msg || 'PIN 获取失败');
     var pinVerifyCode = (typeof pinRes.data === 'string') ? pinRes.data : (pinRes.data && pinRes.data.pinVerifyCode) || '';
     var t2 = Date.now();
     try { keyRes = await raceCtrl(getJson(INCALL + '/app2/api/v2/security/key?carId=' + encodeURIComponent(p.carId) + '&moblie=&token=' + encodeURIComponent(p.token)), deadline); }
-    catch (e) { ulog('ctrl', 'key fail ' + (Date.now() - t2) + 'ms' + (isCtrlTimeout(e) ? ' 超时' : '')); throw isCtrlTimeout(e) ? ctrlTimeout() : e; }
-    ulog('ctrl', 'key ' + (keyRes.code === 0 ? 'ok' : 'fail') + ' ' + (Date.now() - t2) + 'ms');
+    catch (e) { ulog('ctrl', 'direct key fail ' + (Date.now() - t2) + 'ms' + (isCtrlTimeout(e) ? ' 超时' : '') + ' ' + (e && e.message || '')); throw isCtrlTimeout(e) ? ctrlTimeout() : e; }
+    ulog('ctrl', 'direct key ' + (keyRes.code === 0 ? 'ok' : 'fail ' + failDetail(keyRes)) + ' ' + (Date.now() - t2) + 'ms');
     if (keyRes.code !== 0) throw new Error(keyRes.msg || '公钥获取失败');
     var pubB64 = (typeof keyRes.data === 'string') ? keyRes.data : (keyRes.data && (keyRes.data.publicKey || keyRes.data.key)) || '';
     if (!pubB64) throw new Error('公钥获取失败');
@@ -443,33 +443,39 @@
     var s = await rsaEncrypt(pubB64, payload);
     var t3 = Date.now();
     try { ex = await raceCtrl(postForm(INCALL + '/app2/api/v3/control/execute', form({ carId: p.carId, token: p.token, isNev: '0', s: s })), deadline); }
-    catch (e) { ulog('ctrl', 'execute fail ' + (Date.now() - t3) + 'ms' + (isCtrlTimeout(e) ? ' 超时' : '')); throw isCtrlTimeout(e) ? ctrlTimeout() : e; }
-    ulog('ctrl', 'execute ' + (ex.code === 0 ? 'ok' : 'fail') + ' ' + (Date.now() - t3) + 'ms');
+    catch (e) {
+      // execute 超时（15 秒无响应/总时限到）：请求已发出、响应未知，是中间态不是硬失败，
+      // 回“已下发”由操作记录确认；只有请求根本没发出去（网络层错误）才抛给上层走代理重试。
+      ulog('ctrl', 'direct execute fail ' + (Date.now() - t3) + 'ms' + (isCtrlTimeout(e) ? ' 超时' : '') + ' ' + (e && e.message || ''));
+      if (isCtrlTimeout(e)) return { result: '已下发', _uncertain: true };
+      throw e;
+    }
+    ulog('ctrl', 'direct execute ' + (ex.code === 0 ? 'ok' : 'fail ' + failDetail(ex)) + ' ' + (Date.now() - t3) + 'ms taskId=' + ((ex.data && ex.data.taskId) ? '有' : '无'));
     if (ex.code !== 0) throw new Error((ex.data && ex.data.msg) || ex.msg || '指令发送失败');
     var taskId = ex.data && ex.data.taskId;
     if (!taskId) return { result: '已下发' };
     for (var i = 0; i < 8; i++) {
-      if (Date.now() >= deadline) { ulog('ctrl', 'poll 超时已下发'); return { result: '已下发', taskId: taskId }; }
+      if (Date.now() >= deadline) { ulog('ctrl', 'direct poll 超时已下发'); return { result: '已下发', taskId: taskId, _uncertain: true }; }
       await new Promise(function (r) { setTimeout(r, 500); });
-      if (Date.now() >= deadline) { ulog('ctrl', 'poll 超时已下发'); return { result: '已下发', taskId: taskId }; }
+      if (Date.now() >= deadline) { ulog('ctrl', 'direct poll 超时已下发'); return { result: '已下发', taskId: taskId, _uncertain: true }; }
       var tp = Date.now(), info;
       try { info = await raceCtrl(postForm(INCALL + '/api/car/getControlInfo', form({ token: p.token, carId: p.carId, id: taskId, isNev: '0' })), deadline); }
       catch (e) {
-        if (isCtrlTimeout(e)) { ulog('ctrl', 'poll ' + (i + 1) + ' 超时已下发 ' + (Date.now() - tp) + 'ms'); return { result: '已下发', taskId: taskId }; }
-        ulog('ctrl', 'poll ' + (i + 1) + ' fail ' + (Date.now() - tp) + 'ms');
+        if (isCtrlTimeout(e)) { ulog('ctrl', 'direct poll ' + (i + 1) + ' 超时已下发 ' + (Date.now() - tp) + 'ms'); return { result: '已下发', taskId: taskId, _uncertain: true }; }
+        ulog('ctrl', 'direct poll ' + (i + 1) + ' fail ' + (Date.now() - tp) + 'ms ' + (e && e.message || ''));
         continue;
       }
       if (info.code === 0 && info.data) {
         var st = info.data.handleStatus;
-        ulog('ctrl', 'poll ' + (i + 1) + ' ' + (st || '无状态') + ' ' + (Date.now() - tp) + 'ms');
+        ulog('ctrl', 'direct poll ' + (i + 1) + ' ' + (st || '无状态') + ' ' + (Date.now() - tp) + 'ms');
         if (st === 'Completed') return { result: '成功', taskId: taskId };
         if (st === 'Failed') throw new Error(info.data.handleStatusDesc || '执行失败');
       } else {
-        ulog('ctrl', 'poll ' + (i + 1) + ' fail code=' + info.code + ' ' + (Date.now() - tp) + 'ms');
+        ulog('ctrl', 'direct poll ' + (i + 1) + ' fail code=' + info.code + ' ' + (Date.now() - tp) + 'ms');
       }
     }
-    ulog('ctrl', 'poll 8 轮未回执已下发');
-    return { result: '已下发', taskId: taskId };
+    ulog('ctrl', 'direct poll 8 轮未回执已下发');
+    return { result: '已下发', taskId: taskId, _uncertain: true };
   }
   async function controlWithRetry(p, refresh) {
     try {
@@ -591,7 +597,9 @@
           return ok({ list: Array.isArray(d11) ? d11 : (d11 && d11.list) || [], newToken: j11._newToken, newRefreshToken: j11._newRefreshToken });
         }
         case 'pano': {
-          var j12 = await withRefresh(function (t) { return postForm(INCALL + '/appserver/api/file/getMediaFilesByUserIdAndCarId', form({ token: t || '', carId: extra.carId || '', userId: extra.userId || '', deviceId: extra.deviceId || '' })); }, token, refresh);
+          // 2.1.8：参数按原版查询串对齐——pageIndex=0&pageSize=40&carId&fileType=1&
+          // ErrorAutoProjectile=false&token&isNev=0&deviceId=固定值；去掉 userId 与随机 deviceId。方法保持 POST。
+          var j12 = await withRefresh(function (t) { return postForm(INCALL + '/appserver/api/file/getMediaFilesByUserIdAndCarId', form({ pageIndex: 0, pageSize: 40, carId: extra.carId || '', fileType: 1, ErrorAutoProjectile: false, token: t || '', isNev: 0, deviceId: '00000000-4627-0c29-ffff-ffffef05ac4a' })); }, token, refresh);
           if (j12.code !== 0) return fail(j12.msg || '全景照片读取失败', { raw: j12 });
           return ok({ data: j12.data || null, newToken: j12._newToken, newRefreshToken: j12._newRefreshToken });
         }
@@ -604,7 +612,10 @@
       // 控车定时超时是已定论的失败：不定 net，app.js 不再改走代理重试，
       // 避免重复下发同一条指令，也避免再拖 15 秒。
       if (e && e._ctrlTimeout) return fail(m);
-      return fail(m, { net: true });
+      // 只有真正的网络层错误才标 net（app.js 才改走代理重试）：PIN/公钥/
+      // 指令发送失败、poll 回 Failed 都是业务错，原样返回，绝不重复下发。
+      if (/网络请求失败|请求超时|fetch failed|Failed to fetch|Network request failed|aborted/i.test(m) || (e && e.name === 'AbortError')) return fail(m, { net: true });
+      return fail(m);
     }
   }
 

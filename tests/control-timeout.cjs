@@ -1,9 +1,14 @@
 /* 控车超时回归：Node 跑真实 public/changan-direct.js + public/features209.js，
-   jsdom 提供 DOM，CapacitorHttp 桩成可编程假长安服务，CAULOG 用真实 userlog.js。
+   jsdom 提供 DOM，CapacitorHttp 桩成可编程假长安服务，CAULOG 用真实 userlog.js；
+   Part C 跑真实 api/changan.js（代理），global.fetch 桩成同一套假长安服务。
    覆盖：控车整体超时 30 秒内失败（不再拖 193 秒）；指令已下发但确认超时
    返回“已下发”不报硬失败；控车小步（PIN/公钥/下发/轮询）都进日志；
    oprec 两次失败就快速返回 null；oprec/history 失败日志带返回码与原文片段；
    日志里没有 PIN/token 明文；默认总时限 20 秒/30 秒（防漂移）。
+   2.1.8 新增：直连 execute 业务失败不标 net（不走代理、不重复下发）；
+   execute 15 秒超时回“已下发”中间态；代理轮询抛错仍回“已下发”；
+   代理失败带 _stage/executed；代理总时限 9 秒内收敛；
+   wrapControl 竞态：底层已下发时不报“控制超时”硬失败。
    测试时限用钩子调小（900/1200ms），只验证“到时限就停”的机制；
    生产默认值另有断言兜底。
    运行：node tests/control-timeout.cjs（需 tests/node_modules/jsdom）。 */
@@ -57,11 +62,13 @@ function makeFakeCtrl(cfg) {
     }
     if (p === '/app2/api/v3/control/execute') {
       s.exCalls++;
+      if (cfg.execute === 'fail') return json({ code: 100, msg: '指令发送失败' });
       return after(mode(cfg.execute), json({ code: 0, data: { taskId: 'TASK1' } }));
     }
     if (p === '/api/car/getControlInfo') {
       s.pollCalls++;
       const m = cfg.poll || 'pending';
+      if (m === 'throw') throw new Error('Network request failed');
       if (m === 'hang') return after(2500, json({ code: 0, data: { handleStatus: 'running' } }));
       if (m === 'completed') {
         if (s.pollCalls >= 2) return json({ code: 0, data: { handleStatus: 'Completed' } });
@@ -146,6 +153,7 @@ function bootF209(scenario) {
     if (action === 'control') {
       calls.control++;
       if (scenario.control === 'hang') return new Promise(() => {});
+      if (scenario.control === 'late') return new Promise((resolve) => setTimeout(() => resolve({ ok: true, result: '已下发', taskId: 'T1' }), 400));
       if (scenario.control === 'ok') return { ok: true, result: '已下发', taskId: 'T1' };
       return { ok: false, message: '执行失败' };
     }
@@ -292,6 +300,111 @@ async function main() {
     const env = bootF209({ control: 'ok', oprec: 'fail' });
     const r = await env.f209.wrapCall('control', { carId: 'CAR1', cmd: 'LockDoor', pin: PIN }, {});
     check('T11 已下发 + oprec 失败 → 仍返回已下发', r && r.ok && r.result === '已下发', JSON.stringify(r).slice(0, 160));
+  }
+  // T12 直连 execute 业务失败：原样返回、不标 net、不重试（不走代理、不重复下发）
+  {
+    const fake = makeFakeCtrl({ execute: 'fail' });
+    const env = bootDirect(fake);
+    seed(env);
+    const r = await env.direct('control', { carId: 'CAR1', cmd: 'LockDoor', pin: PIN });
+    check('T12 直连 execute 业务失败不标 net', !r.ok && r.message === '指令发送失败' && !r.net, JSON.stringify(r).slice(0, 120) + ' net=' + r.net);
+    check('T12 业务失败不重试整单', fake.state.exCalls === 1 && fake.state.refreshCount === 0, 'exCalls=' + fake.state.exCalls + ' refresh=' + fake.state.refreshCount);
+  }
+  // T12b 直连 PIN 业务失败：原样返回、不标 net
+  {
+    const fake = makeFakeCtrl({ pin: 'fail' });
+    const env = bootDirect(fake);
+    seed(env);
+    const r = await env.direct('control', { carId: 'CAR1', cmd: 'LockDoor', pin: PIN });
+    check('T12b 直连 PIN 业务失败不标 net', !r.ok && r.message === 'PIN 获取失败' && !r.net, JSON.stringify(r).slice(0, 120) + ' net=' + r.net);
+    check('T12b PIN 失败不重试整单', fake.state.pinCalls === 1, 'pinCalls=' + fake.state.pinCalls);
+  }
+  // T13 直连 execute 挂起：15 秒级超时回“已下发”中间态，不报硬失败
+  {
+    const fake = makeFakeCtrl({ execute: 'hang' });
+    const env = bootDirect(fake);
+    seed(env);
+    env.direct._testSetCtrlDeadline(900);
+    const t0 = Date.now();
+    const r = await env.direct('control', { carId: 'CAR1', cmd: 'LockDoor', pin: PIN });
+    const ms = Date.now() - t0;
+    const txt = logText(env);
+    check('T13 直连 execute 超时回已下发中间态', r.ok && r.result === '已下发' && r._uncertain === true && ms < 5000, JSON.stringify(r).slice(0, 120) + ' ms=' + ms);
+    check('T13 execute 超时日志记超时与原文', /direct execute fail \d+ms 超时/.test(txt), txt.slice(-400));
+  }
+
+  /* ---------- Part C：真实 api/changan.js（代理） ---------- */
+  const API_HANDLER = require(path.join(APP, 'api', 'changan.js'));
+  async function callApi(fake, body) {
+    const realFetch = global.fetch;
+    global.fetch = async (url, opts) => {
+      const r = await fake.request({ url, method: (opts && opts.method) || 'GET', headers: (opts && opts.headers) || {}, body: (opts && opts.body) || '' });
+      return { status: r.status, text: async () => r.data };
+    };
+    try {
+      return await new Promise((resolve) => {
+        const res = {
+          setHeader() {},
+          status(code) { this._code = code; return this; },
+          json(obj) { resolve(obj); },
+          end() { resolve({}); },
+        };
+        API_HANDLER({ method: 'POST', body }, res);
+      });
+    } finally {
+      global.fetch = realFetch;
+    }
+  }
+  // T14 代理轮询抛错：单次抛错 continue，8 轮未回执回“已下发”
+  {
+    const fake = makeFakeCtrl({ poll: 'throw' });
+    const t0 = Date.now();
+    const out = await callApi(fake, { action: 'control', carId: 'CAR1', cmd: 'LockDoor', pin: PIN, token: TOKEN });
+    const ms = Date.now() - t0;
+    check('T14 代理轮询抛错仍回已下发', out.ok && out.result === '已下发' && out.taskId === 'TASK1' && out._uncertain === true, JSON.stringify(out).slice(0, 160) + ' ms=' + ms);
+    check('T14 代理轮询 8 轮都跑完', fake.state.pollCalls === 8, 'pollCalls=' + fake.state.pollCalls);
+  }
+  // T15 代理 PIN 业务失败：带 _stage pin + executed false，不报网络失败
+  {
+    const fake = makeFakeCtrl({ pin: 'fail' });
+    const out = await callApi(fake, { action: 'control', carId: 'CAR1', cmd: 'LockDoor', pin: PIN, token: TOKEN });
+    check('T15 代理 PIN 失败带 _stage/executed', !out.ok && out.message === 'PIN 获取失败' && out._stage === 'pin' && out.executed === false, JSON.stringify(out).slice(0, 200));
+    check('T15 代理 PIN 失败不报网络失败', !/网络请求失败/.test(out.message || ''), out.message || '');
+  }
+  // T16 代理 execute 业务失败：带 _stage execute + executed false
+  {
+    const fake = makeFakeCtrl({ execute: 'fail' });
+    const out = await callApi(fake, { action: 'control', carId: 'CAR1', cmd: 'LockDoor', pin: PIN, token: TOKEN });
+    check('T16 代理 execute 失败带 _stage/executed', !out.ok && out.message === '指令发送失败' && out._stage === 'execute' && out.executed === false, JSON.stringify(out).slice(0, 200));
+  }
+  // T17 代理总时限：execute 挂起时 900ms 级回控制超时 + _stage execute
+  {
+    const fake = makeFakeCtrl({ execute: 'hang' });
+    API_HANDLER._testSetRaceMs(900);
+    const t0 = Date.now();
+    const out = await callApi(fake, { action: 'control', carId: 'CAR1', cmd: 'LockDoor', pin: PIN, token: TOKEN });
+    const ms = Date.now() - t0;
+    API_HANDLER._testSetRaceMs(9000);
+    check('T17 代理 execute 挂起按总时限回控制超时', !out.ok && out.message === '控制超时，请检查网络后重试' && out._stage === 'execute' && out.executed === false && ms < 5000, JSON.stringify(out).slice(0, 200) + ' ms=' + ms);
+  }
+  // T18 代理总时限：轮询挂起且已下发时回“已下发”中间态
+  {
+    const fake = makeFakeCtrl({ poll: 'hang' });
+    API_HANDLER._testSetRaceMs(900);
+    const t0 = Date.now();
+    const out = await callApi(fake, { action: 'control', carId: 'CAR1', cmd: 'LockDoor', pin: PIN, token: TOKEN });
+    const ms = Date.now() - t0;
+    API_HANDLER._testSetRaceMs(9000);
+    check('T18 代理轮询挂起且已下发回中间态', out.ok && out.result === '已下发' && out.taskId === 'TASK1' && out._uncertain === true && ms < 5000, JSON.stringify(out).slice(0, 200) + ' ms=' + ms);
+  }
+  // T19 wrapControl 竞态：底层在时限边上返回“已下发”，不报“控制超时”硬失败
+  {
+    const env = bootF209({ control: 'late' });
+    env.f209._testSetCtrlTotal(200);
+    const t0 = Date.now();
+    const r = await env.f209.wrapCall('control', { carId: 'CAR1', cmd: 'LockDoor', pin: PIN }, {});
+    const ms = Date.now() - t0;
+    check('T19 wrapControl 竞态已下发不报硬失败', r && r.ok && r.result === '已下发' && !/控制超时/.test(r.message || '') && ms < 5000, JSON.stringify(r).slice(0, 160) + ' ms=' + ms);
   }
 
   const failed = results.filter((r) => !r.ok);

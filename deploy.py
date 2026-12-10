@@ -196,11 +196,11 @@ def build_payload():
     html = html.replace("src='viewer3d.js'", "src='https://wwd.yxmama.com/viewer3d.js'")
     if "viewer3d.js" in html.replace("https://wwd.yxmama.com/viewer3d.js", ""):
         raise SystemExit("viewer3d.js rewrite failed: relative src remains in deployed index.html")
-    # features209.js 带版本号查询串（?v=215）：Cloudflare 边缘会缓存旧副本，
+    # features209.js 带版本号查询串（?v=217）：Cloudflare 边缘会缓存旧副本，
     # 换 URL 才能让所有用户立刻拿到新文件；下次改 features209.js 时把版本号一起改。
-    html = html.replace('src="features209.js"', 'src="https://wwd.yxmama.com/features209.js?v=215"')
-    html = html.replace("src='features209.js'", "src='https://wwd.yxmama.com/features209.js?v=215'")
-    if "features209.js" in html.replace("https://wwd.yxmama.com/features209.js?v=215", ""):
+    html = html.replace('src="features209.js"', 'src="https://wwd.yxmama.com/features209.js?v=217"')
+    html = html.replace("src='features209.js'", "src='https://wwd.yxmama.com/features209.js?v=217'")
+    if "features209.js" in html.replace("https://wwd.yxmama.com/features209.js?v=217", ""):
         raise SystemExit("features209.js rewrite failed: relative src remains in deployed index.html")
     # 启动页 logo 同理：部署前先把 public/app-icon.png 传到下载服务器，部署副本改写成绝对地址
     html = html.replace('src="app-icon.png"', 'src="https://wwd.yxmama.com/app-icon.png"')
@@ -214,10 +214,10 @@ def build_payload():
     if "userlog.js" in html.replace("https://wwd.yxmama.com/userlog.js?v=1", ""):
         raise SystemExit("userlog.js rewrite failed: relative src remains in deployed index.html")
     # tokenvault.js 同 userlog.js 模式外链：部署前先把同版本 minified 副本传到
-    # 下载服务器，否则 H5 部署后保活模块加载不到。版本号 ?v=1，改 tokenvault.js 时一起改。
-    html = html.replace('src="tokenvault.js"', 'src="https://wwd.yxmama.com/tokenvault.js?v=1"')
-    html = html.replace("src='tokenvault.js'", "src='https://wwd.yxmama.com/tokenvault.js?v=1'")
-    if "tokenvault.js" in html.replace("https://wwd.yxmama.com/tokenvault.js?v=1", ""):
+    # 下载服务器，否则 H5 部署后保活模块加载不到。版本号 ?v=2，改 tokenvault.js 时一起改。
+    html = html.replace('src="tokenvault.js"', 'src="https://wwd.yxmama.com/tokenvault.js?v=2"')
+    html = html.replace("src='tokenvault.js'", "src='https://wwd.yxmama.com/tokenvault.js?v=2'")
+    if "tokenvault.js" in html.replace("https://wwd.yxmama.com/tokenvault.js?v=2", ""):
         raise SystemExit("tokenvault.js rewrite failed: relative src remains in deployed index.html")
     # changan-direct.js 是原生专用的直连模块，H5 部署包里根本没有这个文件：
     # 留着标签每次打开 H5 都会 404（Vercel 回 "The page could not be found"，

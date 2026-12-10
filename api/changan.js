@@ -16,6 +16,10 @@ const MIOV_CLIENT_ID = '2c918082632162010163388048d60158';
 const OPEN_CLIENT_ID = 'b235afd313004785bfde580c188c47bb';
 const OPEN_BASIC = 'Basic YjIzNWFmZDMxMzAwNDc4NQ=='; // 官方开放网关 Basic 凭证（APK 公开字符串）
 
+// 高频字面量收成短名：部署包 131072 字节上限，minify 不去重，重复字面量只能手写收拢。
+const E = encodeURIComponent;
+const YX = '已下发', NJ = '非 JSON 响应', FC = 'application/x-www-form-urlencoded', CT = 'Content-Type';
+
 // 原版 App 的请求头，原样复刻
 const H_INCALL = {
   'Accept': 'application/json, text/plain, */*',
@@ -29,17 +33,17 @@ const form = (obj) => new URLSearchParams(obj).toString();
 async function postForm(url, body, extraHeaders = {}) {
   const r = await fetch(url, {
     method: 'POST',
-    headers: { ...H_INCALL, 'Content-Type': 'application/x-www-form-urlencoded', ...extraHeaders },
+    headers: { ...H_INCALL, [CT]: FC, ...extraHeaders },
     body: typeof body === 'string' ? body : form(body),
   });
   const text = await r.text();
-  try { return JSON.parse(text); } catch { return { code: -1, msg: '非 JSON 响应', raw: text.slice(0, 500) }; }
+  try { return JSON.parse(text); } catch { return { code: -1, msg: NJ, raw: text.slice(0, 500) }; }
 }
 
 async function getJson(url, extraHeaders = {}) {
   const r = await fetch(url, { method: 'GET', headers: { ...H_INCALL, ...extraHeaders } });
   const text = await r.text();
-  try { return JSON.parse(text); } catch { return { code: -1, msg: '非 JSON 响应', raw: text.slice(0, 500) }; }
+  try { return JSON.parse(text); } catch { return { code: -1, msg: NJ, raw: text.slice(0, 500) }; }
 }
 
 function ok(res, data) { res.status(200).json({ ok: true, ...data }); }
@@ -93,7 +97,7 @@ async function withRefresh(fn, token, refreshTokenValue) {
 // 注意：该端点只支持 GET，POST 会返回 405 Method Not Allowed。
 // 参数全放 query（client_id / refresh_token / grant_type），不带 body。
 async function refreshToken(refreshToken) {
-  const url = `${MIOV}/cac/api/v1/oauth2/refresh_token?client_id=${MIOV_CLIENT_ID}&refresh_token=${encodeURIComponent(refreshToken)}&grant_type=refresh_token`;
+  const url = `${MIOV}/cac/api/v1/oauth2/refresh_token?client_id=${MIOV_CLIENT_ID}&refresh_token=${E(refreshToken)}&grant_type=refresh_token`;
   const j = await getJson(url);
   return j;
 }
@@ -105,24 +109,32 @@ async function getOpenToken(refreshToken) {
     method: 'POST',
     headers: {
       'Authorization': OPEN_BASIC,
-      'Content-Type': 'application/x-www-form-urlencoded',
+      [CT]: FC,
       'User-Agent': 'Dart/3.6 (dart:io)',
     },
     body: form({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: OPEN_CLIENT_ID, client_secret: '' }),
   });
   const text = await r.text();
-  try { return JSON.parse(text); } catch { return { code: -1, msg: '非 JSON 响应', raw: text.slice(0, 300) }; }
+  try { return JSON.parse(text); } catch { return { code: -1, msg: NJ, raw: text.slice(0, 300) }; }
 }
 
 // ---- 控车 v3：security key -> PIN 验证码 -> RSA 加密 -> execute -> 轮询 ----
-async function controlExecute({ token, carId, cmd, pin, temp }) {
+// 总时限哨兵：control case 用 Promise.race 卡 9 秒（Vercel 10 秒上限内收敛），
+// 超时时按 st（controlExecute 边跑边写的阶段）判断 execute 过没有：
+// 已下发回“已下发”中间态，没下发回控制超时 + 阶段。
+const DL_ERR = new Error('控制超时，请检查网络后重试');
+let RACE_MS = 9000; // control 整段总时限；测试用 _testSetRaceMs 调小
+async function controlExecute({ token, carId, cmd, pin, temp }, st) {
+  st = st || {};
+  st.stage = 'pin';
   // 1) PIN 验证码
   const pinRes = await postForm(`${INCALL}/app2/api/control/createPinVerifyCode`, form({ token }));
   if (pinRes.code !== 0) throw new Error(pinRes.msg || 'PIN 获取失败');
   const pinVerifyCode = typeof pinRes.data === 'string' ? pinRes.data : (pinRes.data && pinRes.data.pinVerifyCode) || '';
 
   // 2) 控车公钥（注意原版拼写就是 moblie，空值）
-  const keyRes = await getJson(`${INCALL}/app2/api/v2/security/key?carId=${encodeURIComponent(carId)}&moblie=&token=${encodeURIComponent(token)}`);
+  st.stage = 'key';
+  const keyRes = await getJson(`${INCALL}/app2/api/v2/security/key?carId=${E(carId)}&moblie=&token=${E(token)}`);
   if (keyRes.code !== 0) throw new Error(keyRes.msg || '公钥获取失败');
   const pubB64 = typeof keyRes.data === 'string' ? keyRes.data : (keyRes.data && (keyRes.data.publicKey || keyRes.data.key)) || '';
   if (!pubB64) throw new Error('公钥获取失败');
@@ -140,28 +152,34 @@ async function controlExecute({ token, carId, cmd, pin, temp }) {
   const s = cipher.toString('base64');
 
   // 4) execute
+  st.stage = 'execute';
   const ex = await postForm(`${INCALL}/app2/api/v3/control/execute`, form({ carId, token, isNev: '0', s }));
   if (ex.code !== 0) throw new Error((ex.data && ex.data.msg) || ex.msg || '指令发送失败');
   const taskId = ex.data && ex.data.taskId;
-  if (!taskId) return { result: '已下发' };
+  st.executed = true;
+  st.taskId = taskId || null;
+  if (!taskId) return { result: YX };
 
-  // 5) 轮询 getControlInfo（Vercel 免费版单次 10 秒上限，只轮询 8 次约 4 秒；未完成返回 taskId 由前端继续查）
+  // 5) 轮询 getControlInfo（单次 postForm 抛错就下一轮，不杀整单；8 轮未回执
+  // 回“已下发”由前端继续查；总时限由 control case 的 race 卡 9 秒，宁可少轮几轮）
+  st.stage = 'poll';
   for (let i = 0; i < 8; i++) {
     await new Promise((r) => setTimeout(r, 500));
-    const info = await postForm(`${INCALL}/api/car/getControlInfo`, form({ token, carId, id: taskId, isNev: '0' }));
+    let info = await postForm(`${INCALL}/api/car/getControlInfo`, form({ token, carId, id: taskId, isNev: '0' })).catch(() => null);
+    if (!info) continue;
     if (info.code === 0 && info.data) {
-      const st = info.data.handleStatus;
-      if (st === 'Completed') return { result: '成功', taskId };
-      if (st === 'Failed') throw new Error(info.data.handleStatusDesc || '执行失败');
+      const st2 = info.data.handleStatus;
+      if (st2 === 'Completed') return { result: '成功', taskId };
+      if (st2 === 'Failed') throw new Error(info.data.handleStatusDesc || '执行失败');
     }
   }
-  return { result: '已下发', taskId };
+  return { result: YX, taskId, _uncertain: true };
 }
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', CT);
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ ok: false, message: '仅支持 POST' });
 
@@ -169,6 +187,9 @@ module.exports = async (req, res) => {
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
   body = body || {};
   const { action } = body;
+  // 高频字段收成短名（与文件头 E/YX 同款做法）：minify 不去重，重复字面量只能手写收拢。
+  const cid = body.carId || '', tk = body.token, rt = body.refreshToken;
+  const fj = (j, m) => fail(res, j.msg || m, { raw: j });
 
   try {
     switch (action) {
@@ -195,51 +216,51 @@ module.exports = async (req, res) => {
         });
       }
       case 'refresh': {
-        const j = await refreshToken(body.refreshToken || '');
+        const j = await refreshToken(rt || '');
         if (j.code !== 0 || !j.data || !j.data.access_token) {
           return fail(res, (j.data && j.data.msg) || j.msg || '刷新 token 失败', { raw: j });
         }
-        return ok(res, { token: j.data.access_token, refreshToken: j.data.refresh_token || body.refreshToken, expiresIn: j.data.expires_in || 0 });
+        return ok(res, { token: j.data.access_token, refreshToken: j.data.refresh_token || rt, expiresIn: j.data.expires_in || 0 });
       }
       case 'cars': {
         const j = await withRefresh(
-          (t) => getJson(`${INCALL}/app2/api/user/cars?type=0&token=${encodeURIComponent(t || '')}`),
-          body.token, body.refreshToken
+          (t) => getJson(`${INCALL}/app2/api/user/cars?type=0&token=${E(t || '')}`),
+          tk, rt
         );
-        if (j.code !== 0) return fail(res, j.msg || '车辆列表读取失败', { raw: j });
+        if (j.code !== 0) return fj(j, '车辆列表读取失败');
         return ok(res, { cars: j.data || [], ...tok(j) });
       }
       case 'status': {
         const j = await withRefresh(
           (t) => postForm(
-            `${INCALL}/app2/api/car/data?carId=${encodeURIComponent(body.carId || '')}&ErrorAutoProjectile=false&toast=false&keys=*&isNev=0&token=${encodeURIComponent(t || '')}`,
+            `${INCALL}/app2/api/car/data?carId=${E(cid)}&ErrorAutoProjectile=false&toast=false&keys=*&isNev=0&token=${E(t || '')}`,
             ''
           ),
-          body.token, body.refreshToken
+          tk, rt
         );
-        if (j.code !== 0) return fail(res, j.msg || '车况读取失败', { raw: j });
+        if (j.code !== 0) return fj(j, '车况读取失败');
         return ok(res, { data: j.data || null, ...tok(j) });
       }
       case 'location': {
         const j = await withRefresh(
           (t) => postForm(
-            `${INCALL}/appserver/api/cardata/getCarLocation?carId=${encodeURIComponent(body.carId || '')}&mapType=AMap&loading=false&ErrorAutoProjectile=false&token=${encodeURIComponent(t || '')}`,
+            `${INCALL}/appserver/api/cardata/getCarLocation?carId=${E(cid)}&mapType=AMap&loading=false&ErrorAutoProjectile=false&token=${E(t || '')}`,
             ''
           ),
-          body.token, body.refreshToken
+          tk, rt
         );
-        if (j.code !== 0) return fail(res, j.msg || '定位失败', { raw: j });
+        if (j.code !== 0) return fj(j, '定位失败');
         return ok(res, { data: j.data || null, ...tok(j) });
       }
       case 'trips': {
         const { startDate, endDate } = body;
         const j = await withRefresh(
           (t) => getJson(
-            `${INCALL}/app2/api/driving?carId=${encodeURIComponent(body.carId || '')}&startDate=${encodeURIComponent(startDate || '')}&endDate=${encodeURIComponent(endDate || '')}&loading=false&toast=false&ErrorAutoProjectile=false&token=${encodeURIComponent(t || '')}`
+            `${INCALL}/app2/api/driving?carId=${E(cid)}&startDate=${E(startDate || '')}&endDate=${E(endDate || '')}&loading=false&toast=false&ErrorAutoProjectile=false&token=${E(t || '')}`
           ),
-          body.token, body.refreshToken
+          tk, rt
         );
-        if (j.code !== 0) return fail(res, j.msg || '行程读取失败', { raw: j });
+        if (j.code !== 0) return fj(j, '行程读取失败');
         const d = j.data;
         return ok(res, { trips: Array.isArray(d) ? d : (d && d.list) || [], ...tok(j) });
       }
@@ -247,12 +268,12 @@ module.exports = async (req, res) => {
         const { startDate, endDate } = body;
         const j = await withRefresh(
           (t) => postForm(
-            `${INCALL}/appserver/api/cardata/historyTrackFromDayTableByDate?carId=${encodeURIComponent(body.carId || '')}&startDate=${encodeURIComponent(startDate || '')}&endDate=${encodeURIComponent(endDate || '')}&loading=false&toast=false&ErrorAutoProjectile=false&token=${encodeURIComponent(t || '')}`,
+            `${INCALL}/appserver/api/cardata/historyTrackFromDayTableByDate?carId=${E(cid)}&startDate=${E(startDate || '')}&endDate=${E(endDate || '')}&loading=false&toast=false&ErrorAutoProjectile=false&token=${E(t || '')}`,
             ''
           ),
-          body.token, body.refreshToken
+          tk, rt
         );
-        if (j.code !== 0) return fail(res, j.msg || '轨迹读取失败', { raw: j });
+        if (j.code !== 0) return fj(j, '轨迹读取失败');
         return ok(res, { data: j.data || null, ...tok(j) });
       }
       case 'history': {
@@ -264,11 +285,11 @@ module.exports = async (req, res) => {
         const startTime = fmt(start);
         const j = await withRefresh(
           (t) => getJson(
-            `${INCALL}/appserver/api/car/getControlActionHistory?carId=${encodeURIComponent(body.carId || '')}&pageSize=${pageSize}&page=${page}&startTime=${startTime}&endTime=${endTime}&loading=false&toast=false&ErrorAutoProjectile=false&token=${encodeURIComponent(t || '')}`
+            `${INCALL}/appserver/api/car/getControlActionHistory?carId=${E(cid)}&pageSize=${pageSize}&page=${page}&startTime=${startTime}&endTime=${endTime}&loading=false&toast=false&ErrorAutoProjectile=false&token=${E(t || '')}`
           ),
-          body.token, body.refreshToken
+          tk, rt
         );
-        if (j.code !== 0) return fail(res, j.msg || '操作记录读取失败', { raw: j });
+        if (j.code !== 0) return fj(j, '操作记录读取失败');
         const d = j.data;
         return ok(res, { list: Array.isArray(d) ? d : (d && d.list) || [], ...tok(j) });
       }
@@ -277,14 +298,26 @@ module.exports = async (req, res) => {
         // SkyWindowLiftUp/OpenDormer/CloseDormer/RemoteSearchCar/OpenEngine/CloseEngine/FlashLight
         const allowed = ['LockDoor', 'UnLockDoor', 'OpenWindow', 'CloseWindow', 'WindowSlit', 'SkyWindowLiftUp', 'OpenDormer', 'CloseDormer', 'RemoteSearchCar', 'OpenEngine', 'CloseEngine', 'FlashLight', 'photograph'];
         if (!allowed.includes(body.cmd)) return fail(res, '不支持的指令');
-        if (!body.carId) return fail(res, '未绑定车辆，请先登录');
+        if (!cid) return fail(res, '未绑定车辆，请先登录');
         if (!/^\d{4,8}$/.test(body.pin || '')) return fail(res, '请先输入车辆 PIN 码');
-        const r = await controlExecute({ token: body.token, carId: body.carId, cmd: body.cmd, pin: body.pin });
-        return ok(res, r);
+        // 总时限 9 秒 race：超时时看 st——execute 已过回“已下发”中间态，
+        // 没过回控制超时；失败返回带 _stage（pin/key/execute/poll）与 executed，
+        // 前端只凭它判断“到底下发没”，不再拿“网络请求失败”糊弄用户。
+        const st = { stage: 'pin', executed: false, taskId: null };
+        try {
+          const r = await Promise.race([
+            controlExecute({ token: tk, carId: cid, cmd: body.cmd, pin: body.pin }, st),
+            new Promise((_, rj) => setTimeout(() => rj(DL_ERR), RACE_MS)),
+          ]);
+          return ok(res, r);
+        } catch (e) {
+          if (e === DL_ERR && st.executed) return ok(res, { result: YX, taskId: st.taskId, _uncertain: true });
+          return fail(res, e.message || '执行失败', { _stage: st.stage, executed: st.executed });
+        }
       }
       case 'controlStatus': {
-        const j = await postForm(`${INCALL}/api/car/getControlInfo`, form({ token: body.token, carId: body.carId, id: body.taskId, isNev: '0' }));
-        if (j.code !== 0 || !j.data) return fail(res, j.msg || '状态查询失败', { raw: j });
+        const j = await postForm(`${INCALL}/api/car/getControlInfo`, form({ token: tk, carId: cid, id: body.taskId, isNev: '0' }));
+        if (j.code !== 0 || !j.data) return fj(j, '状态查询失败');
         return ok(res, { handleStatus: j.data.handleStatus || '', desc: j.data.handleStatusDesc || '' });
       }
       case 'air': {
@@ -294,12 +327,12 @@ module.exports = async (req, res) => {
         const cmd = body.open ? 'openAir' : 'closeAir';
         const temp = (typeof body.temp === 'number' && body.temp >= 18 && body.temp <= 32) ? body.temp : null;
         if (body.channel === 'official') {
-          if (!body.carId) return fail(res, '未绑定车辆，请先登录');
+          if (!cid) return fail(res, '未绑定车辆，请先登录');
           if (!/^\d{4,8}$/.test(body.pin || '')) return fail(res, '请先输入车辆 PIN 码');
-          const r = await controlExecute({ token: body.token, carId: body.carId, cmd, pin: body.pin, temp });
+          const r = await controlExecute({ token: tk, carId: cid, cmd, pin: body.pin, temp });
           return ok(res, r);
         }
-        const ot = await getOpenToken(body.refreshToken || '');
+        const ot = await getOpenToken(rt || '');
         const openToken = ot.open_token || (ot.data && ot.data.open_token) || '';
         if (!openToken) return fail(res, (ot.data && ot.data.msg) || ot.msg || '换取 open_token 失败', { raw: ot });
         const r = await fetch(`${OPEN}/openc-apigw/vrtm-agent/api/v2/open/car-control/`, {
@@ -308,40 +341,40 @@ module.exports = async (req, res) => {
             'x-vcs-nonce': 'WYYL',
             'x-vcs-timestamp': String(Math.floor(Date.now() / 1000)),
             'x-vcs-user-access-token': openToken,
-            'Content-Type': 'application/json; charset=utf-8',
+            [CT]: 'application/json; charset=utf-8',
             'User-Agent': 'okhttp/3.10.0',
           },
-          body: JSON.stringify({ carId: body.carId, mapArgsJson: temp === null ? '{}' : JSON.stringify({ temperature: temp }), senderType: 'APP', cmd }),
+          body: JSON.stringify({ carId: cid, mapArgsJson: temp === null ? '{}' : JSON.stringify({ temperature: temp }), senderType: 'APP', cmd }),
         });
         const text = await r.text();
         let jj; try { jj = JSON.parse(text); } catch { jj = { raw: text.slice(0, 300) }; }
         if (jj.code !== 0 && jj.code !== undefined) return fail(res, jj.msg || '空调指令失败', { raw: jj });
-        return ok(res, { result: '已下发', raw: jj });
+        return ok(res, { result: YX, raw: jj });
       }
       case 'oprec': {
         // 2.0.9 B7：操作记录。GET /appserver/api/remotecontrol/operation/getOperationByToken（token 参数），
         // 返回最近 20 条远程指令（tboxCmd/cmdSendTime/handleStatus/resultDesc）。轮询判定与记录页共用。
         const j = await withRefresh(
-          (t) => getJson(`${INCALL}/appserver/api/remotecontrol/operation/getOperationByToken?token=${encodeURIComponent(t || '')}`),
-          body.token, body.refreshToken
+          (t) => getJson(`${INCALL}/appserver/api/remotecontrol/operation/getOperationByToken?token=${E(t || '')}`),
+          tk, rt
         );
-        if (j.code !== 0) return fail(res, j.msg || '操作记录读取失败', { raw: j });
+        if (j.code !== 0) return fj(j, '操作记录读取失败');
         const d = j.data;
         return ok(res, { list: Array.isArray(d) ? d : (d && d.list) || [], ...tok(j) });
       }
       case 'pano': {
         // 2.0.9 A6：360 全景照片。POST /appserver/api/file/getMediaFilesByUserIdAndCarId，
         // 返回车存在云上的照片（360 环视 + 车外拍照），是车端上传到云的历史照片，不是实时拍照。
-        // 参数说明：userId/carId 按现有调用方式传；deviceId 原生层用固定值，这里传前端设备码
-        // （localStorage changan_device_id，稳定不变），若服务端不认需按实测联调为准。
+        // 2.1.8：参数按原版查询串对齐——pageIndex=0&pageSize=40&carId&fileType=1&
+        // ErrorAutoProjectile=false&token&isNev=0&deviceId=固定值；去掉 userId 与随机 deviceId。
         const j = await withRefresh(
           (t) => postForm(
             `${INCALL}/appserver/api/file/getMediaFilesByUserIdAndCarId`,
-            form({ token: t || '', carId: body.carId || '', userId: body.userId || '', deviceId: body.deviceId || '' })
+            form({ pageIndex: 0, pageSize: 40, carId: cid, fileType: 1, ErrorAutoProjectile: false, token: t || '', isNev: 0, deviceId: '00000000-4627-0c29-ffff-ffffef05ac4a' })
           ),
-          body.token, body.refreshToken
+          tk, rt
         );
-        if (j.code !== 0) return fail(res, j.msg || '全景照片读取失败', { raw: j });
+        if (j.code !== 0) return fj(j, '全景照片读取失败');
         return ok(res, { data: j.data || null, ...tok(j) });
       }
       default:
@@ -351,3 +384,6 @@ module.exports = async (req, res) => {
     return fail(res, e.message || '请求失败');
   }
 };
+
+// 测试用：覆盖 control 总时限（毫秒），生产代码不调用。
+module.exports._testSetRaceMs = function (ms) { if (ms > 0) RACE_MS = ms; };

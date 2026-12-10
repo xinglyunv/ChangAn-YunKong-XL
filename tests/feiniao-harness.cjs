@@ -553,6 +553,88 @@ async function main() {
     t2.close();
   }
 
+  console.log('== ⑬ 状态显示（2.1.8：着火看转速、锁分极性、窗/天窗缺失显示未获取） ==');
+  {
+    const base = { remainingfuel: 60, fuelleftover: 30, remainedoilmile: 400, fuelconsumption100km: 7.5, lftyrepressure: 240, rftyrepressure: 242, lrtyrepressure: 238, rrtyrepressure: 241, environmentaltemp: 12, totalmileage: 12345 };
+    const hsOf = (t) => t.text('hsRow') || '';
+    // engineStatus:2 + engineSpeed:850 → 运行中
+    const t1 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 850 }) });
+    await waitFor(() => t1.visible('app'), 5000);
+    await sleep(300);
+    check('13-eng', '2+850rpm → 运行中（滑钮文案滑动熄火）', t1.text('slideLabel') === '滑动熄火', t1.text('slideLabel'));
+    check('13-eng', '2+850rpm → 首页状态行发动机运行中', hsOf(t1).indexOf('发动机 运行中') !== -1, hsOf(t1));
+    check('13-eng', '2+850rpm → 控车页发动机运行中', t1.text('cs-OpenEngine') === '发动机运行中', t1.text('cs-OpenEngine'));
+    t1.close();
+    // engineStatus:2 + engineSpeed:695 → 已熄火（695 是熄火残值）
+    const t2 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 695 }) });
+    await waitFor(() => t2.visible('app'), 5000);
+    await sleep(300);
+    check('13-eng', '2+695rpm → 已熄火（695 是熄火残值）', t2.text('slideLabel') === '滑动启动车辆' && hsOf(t2).indexOf('发动机 已熄火') !== -1, t2.text('slideLabel') + ' | ' + hsOf(t2));
+    check('13-eng', '2+695rpm → 控车页发动机已熄火', t2.text('cs-OpenEngine') === '发动机已熄火', t2.text('cs-OpenEngine'));
+    t2.close();
+    // engineStatus:1 + engineSpeed:0 → 已熄火
+    const t3 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 1, enginespeed: 0 }) });
+    await waitFor(() => t3.visible('app'), 5000);
+    await sleep(300);
+    check('13-eng', '1+0rpm → 已熄火', t3.text('slideLabel') === '滑动启动车辆' && hsOf(t3).indexOf('发动机 已熄火') !== -1, t3.text('slideLabel') + ' | ' + hsOf(t3));
+    t3.close();
+    // engineStatus:2 + 无 engineSpeed → 运行中（退回 status==2）
+    const t4 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2 }) });
+    await waitFor(() => t4.visible('app'), 5000);
+    await sleep(300);
+    check('13-eng', '2+无转速 → 运行中（退回 status==2）', t4.text('slideLabel') === '滑动熄火' && hsOf(t4).indexOf('发动机 运行中') !== -1, t4.text('slideLabel') + ' | ' + hsOf(t4));
+    t4.close();
+    // 无 engineStatus 字段 → 未获取（不猜）
+    const t5 = await boot({ heartbeat: 30, statusData: Object.assign({}, base) });
+    await waitFor(() => t5.visible('app'), 5000);
+    await sleep(300);
+    check('13-eng', '无发动机字段 → 未获取', hsOf(t5).indexOf('发动机 未获取') !== -1, hsOf(t5));
+    check('13-eng', '无发动机字段 → 控车页未获取', t5.text('cs-OpenEngine') === '未获取', t5.text('cs-OpenEngine'));
+    t5.close();
+    // driverDoorLock:1 → 未锁（doorlock 家族 1=已解锁）
+    const t6 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 0, driverdoorlock: 1 }) });
+    await waitFor(() => t6.visible('app'), 5000);
+    await sleep(300);
+    check('13-lock', 'driverDoorLock:1 → 未锁', hsOf(t6).indexOf('锁 未锁') !== -1, hsOf(t6));
+    check('13-lock', '未锁时解锁按钮禁用、锁车按钮可用', t6.document.getElementById('unlockBtn').disabled === true && t6.document.getElementById('lockBtn').disabled === false);
+    t6.close();
+    // locked:1 → 已锁（locked 家族极性相反）
+    const t7 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 0, locked: 1 }) });
+    await waitFor(() => t7.visible('app'), 5000);
+    await sleep(300);
+    check('13-lock', 'locked:1 → 已锁', hsOf(t7).indexOf('锁 已锁') !== -1, hsOf(t7));
+    check('13-lock', '已锁时锁车按钮禁用、解锁按钮可用', t7.document.getElementById('lockBtn').disabled === true && t7.document.getElementById('unlockBtn').disabled === false);
+    t7.close();
+    // 无任何锁字段 → 未获取
+    const t8 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 0 }) });
+    await waitFor(() => t8.visible('app'), 5000);
+    await sleep(300);
+    check('13-lock', '无任何锁字段 → 未获取', hsOf(t8).indexOf('锁 未获取') !== -1, hsOf(t8));
+    check('13-lock', '窗/天窗全缺失 → 未获取', hsOf(t8).indexOf('车窗 未获取') !== -1 && hsOf(t8).indexOf('天窗 未获取') !== -1, hsOf(t8));
+    check('13-lock', '门全缺失 → 未获取', hsOf(t8).indexOf('门 未获取') !== -1, hsOf(t8));
+    t8.close();
+    // 天窗枚举 2 → 全开；门开一扇 → 有门开着
+    const t9 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 0, skywindowsstatus: 2, frontleftdoor: 1 }) });
+    await waitFor(() => t9.visible('app'), 5000);
+    await sleep(300);
+    check('13-body', '天窗枚举 2 → 全开', hsOf(t9).indexOf('天窗 全开') !== -1 && t9.text('cs-OpenDormer') === '天窗全开', hsOf(t9) + ' | ' + t9.text('cs-OpenDormer'));
+    check('13-body', '左前门开 → 门有门开着', hsOf(t9).indexOf('门 有门开着') !== -1, hsOf(t9));
+    t9.close();
+    // 控车页：车况新鲜时进页不重拉；超过 5 分钟未刷新进页重拉
+    const t10 = await boot({ heartbeat: 30 });
+    await waitFor(() => t10.visible('app'), 5000);
+    await sleep(300);
+    const s0 = t10.env.calls.changan.filter((a) => a === 'status').length;
+    t10.document.querySelector('#tabbar button[data-tab="control"]').click();
+    await sleep(500);
+    check('13-ctl', '控车页：车况新鲜时进页不重拉', t10.env.calls.changan.filter((a) => a === 'status').length === s0, 'before=' + s0 + ' after=' + t10.env.calls.changan.filter((a) => a === 'status').length);
+    t10.window.CA.st.statusAt = Date.now() - 6 * 60 * 1000;
+    t10.document.querySelector('#tabbar button[data-tab="control"]').click();
+    await waitFor(() => t10.env.calls.changan.filter((a) => a === 'status').length > s0, 5000);
+    check('13-ctl', '控车页：车况超 5 分钟未刷新进页重拉', t10.env.calls.changan.filter((a) => a === 'status').length > s0);
+    t10.close();
+  }
+
   const groups = {};
   results.forEach((r) => { groups[r.group] = groups[r.group] || { pass: 0, total: 0 }; groups[r.group].total++; if (r.ok) groups[r.group].pass++; });
   console.log('\n== 汇总 ==');

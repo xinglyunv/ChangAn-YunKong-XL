@@ -9,11 +9,15 @@
    安全：设备密钥只存本地（localStorage + Preferences 镜像），发往服务器的
    永远是密钥的 SHA-256，不发原文；日志只记有无、成败、返回码，
    token、PIN、验证码原文绝不进日志。 */
+   /* 2.1.8：启动时从 Preferences 回读开关/密钥/设备码（localStorage 被清后
+   设置页开关误显示“关”的根因）；fresh 前本地 RT 变过先回传服务器；
+   服务端返回的新 RT 写回本地（access + RT + 过期时间一起存）。 */
 (function () {
   'use strict';
   var BASE = 'https://wwa.yxmama.com/admin/api/token-vault/';
   var K_ON = 'changan_vault_on', K_SEC = 'changan_vault_secret', K_DEV = 'changan_device_id';
   var K_TOK = 'changan_token', K_RT = 'changan_refresh', K_EXP = 'changan_token_exp';
+  var K_UP = 'changan_vault_uploaded_rt'; /* 上次成功上传到服务器的 RT：本地 RT 与它不同时说明轮换过，需先回传 */
 
   function prefs() { try { var P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Preferences; return (P && P.get && P.set) ? P : null; } catch (e) { return null; } }
   function prefsSet(k, v) { var P = prefs(); if (!P) return; try { P.set({ key: k, value: String(v) }).catch(function () {}); } catch (e) {} }
@@ -77,6 +81,24 @@
   function secretHash() { var s = lsGet(K_SEC); return s ? sha256hex(s) : ''; }
   function on() { return lsGet(K_ON) === '1'; }
 
+  /* 启动时 Preferences 回读（2.1.8 问题 1）：WebView localStorage 被系统清掉后，
+     开关/密钥/设备码还在 Preferences 里（iOS 落 UserDefaults），读回来镜像到
+     localStorage，否则设置页开关会误显示“关”。异步回读，不阻塞启动；localStorage
+     已有值时不动。 */
+  (function restoreVaultPrefs() {
+    try {
+      if (lsGet(K_ON) !== null && lsGet(K_SEC) !== null && lsGet(K_DEV) !== null) return;
+      var P = prefs();
+      if (!P) return;
+      [K_ON, K_SEC, K_DEV].forEach(function (k) {
+        if (lsGet(k) !== null) return;
+        P.get({ key: k }).then(function (r) {
+          if (r && r.value) { try { localStorage.setItem(k, r.value); } catch (e) {} }
+        }).catch(function () {});
+      });
+    } catch (e) {}
+  })();
+
   function post(path, body) {
     var ctrl = null, timer = null;
     try {
@@ -96,6 +118,10 @@
   function saveFresh(r) {
     var exp = r.expiresIn || 0;
     try { localStorage.setItem(K_TOK, r.accessToken); prefsSet(K_TOK, r.accessToken); } catch (e) {}
+    // 服务端轮换后会回新 RT：只存 access 的话，下次本地还拿旧 RT 刷，
+    // 旧 RT 已被服务端轮换作废，必死。新 RT 是服务端刚发的、服务端一定有，
+    // 顺手记为“已上传”，下次 fresh 不用再传。
+    if (r.refreshToken) { try { localStorage.setItem(K_RT, r.refreshToken); prefsSet(K_RT, r.refreshToken); localStorage.setItem(K_UP, r.refreshToken); prefsSet(K_UP, r.refreshToken); } catch (e) {} }
     if (exp > 0) { try { var v = String(Date.now() + exp * 1000); localStorage.setItem(K_EXP, v); prefsSet(K_EXP, v); } catch (e) {} }
   }
   function tokenBody() {
@@ -103,7 +129,7 @@
   }
   async function fetchToken() {
     var r = await post('token', tokenBody());
-    if (r && r.ok && r.accessToken) { saveFresh(r); return { token: r.accessToken, expiresIn: r.expiresIn || 0 }; }
+    if (r && r.ok && r.accessToken) { saveFresh(r); return { token: r.accessToken, expiresIn: r.expiresIn || 0, refreshToken: r.refreshToken || null }; }
     if (r && r.dead) return { dead: true };
     if (r && r.error && r.error !== 'network') return { fail: true, error: r.error };
     return { offline: true };
@@ -121,6 +147,12 @@
   }
   async function doFresh() {
     if (!lsGet(K_SEC)) { log('vault 取 token offline'); return { offline: true }; }
+    // 本地 RT 变过（新登录/本地刷出新 RT）但还没传过服务器：先传再取，
+    // 否则服务器拿旧 RT 刷新，旧 RT 可能已被新登录作废。
+    if (on()) {
+      var cur = lsGet(K_RT) || '';
+      if (cur && cur !== lsGet(K_UP)) await doUpload();
+    }
     var r = await fetchToken();
     if (r.token) { log('vault 取 token ok'); return r; }
     if (r.dead) { log('vault 取 token dead'); return { dead: true }; }
@@ -153,6 +185,7 @@
       if (exp > 0) body.expiresIn = exp;
       var r = await post('upload', body);
       var ok = !!(r && r.ok);
+      if (ok) { try { localStorage.setItem(K_UP, rt); prefsSet(K_UP, rt); } catch (e) {} }
       log(ok ? 'vault 上传 ok' : 'vault 上传 fail');
       return ok;
     } catch (e) { return false; }
@@ -195,8 +228,10 @@
   }
 
   async function disable() {
-    try { await remove(); } catch (e) {}
+    // 开关先清掉再删服务器凭证：调用方（启动 dead 回落）紧接着就要走本地刷新，
+    // 等 /delete 往返回来才清开关会把本地刷新也挡住。
     lsSet(K_ON, '0');
+    try { await remove(); } catch (e) {}
     log('vault 关闭');
     return { ok: true };
   }
