@@ -8,7 +8,7 @@
   var L=localStorage,M=Math,ST=String,JS=JSON.stringify,TO=setTimeout,DN=Date.now;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '2.1.8';
+  var VERSION = '2.1.9';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -571,18 +571,19 @@
   function isOn(v) {
     return v === true || v === 1 || ST(v).toLowerCase() === 'on' || ST(v) === '1' || ST(v).indexOf('开') !== -1 || ST(v).indexOf('亮') !== -1;
   }
-  // 着火判定（2.1.8）：只认转速，不认 engineStatus 数字本身。
-  // enginespeed 归一：>12000 / <0 / 16383 / 65535 都是车端无效值，当 0；
-  // rpm>0 且不是（status==2 且 rpm 在 695±1 内）为运转——status==2 时 695 转
-  // 是熄火后的残值，不是着火；engineSpeed 缺失时退回 engineStatus==2。
-  // 无 engineStatus 字段时返回 null（未获取），不猜。
+  // 着火判定（2.1.9）：只认转速，不认 engineStatus 数字本身。
+  // 原版岁岁长安同款逻辑：engineStatus 在部分车型上“上电”就给 2，不可靠；
+  // 转速缺失返回 null（未获取，不猜）；转速<=0 已熄火；status==2 且转速
+  // 在 695±1 是熄火后卡住的残值；其余转速>0 才算运转。
+  // enginespeed 归一：>12000 / <0 / 16383 / 65535 都是车端无效值，当 0。
   function engineRunning(flat) {
-    var e = getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']);
-    if (e === undefined) return null;
-    var n = numVal(e), s = numVal(getField(flat, ['enginespeed']));
-    if (isNaN(s)) return n === 2;
+    var s = numVal(getField(flat, ['enginespeed']));
+    if (isNaN(s)) return null;
     if (s < 0 || s > 12000 || s === 16383 || s === 65535) s = 0;
-    return s > 0 && !(n === 2 && s > 694 && s < 696);
+    if (s <= 0) return false;
+    var n = numVal(getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']));
+    if (n === 2 && s > 694 && s < 696) return false;
+    return true;
   }
 
   /* ---------- 页面切换 ---------- */

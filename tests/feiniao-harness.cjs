@@ -578,11 +578,12 @@ async function main() {
     await sleep(300);
     check('13-eng', '1+0rpm → 已熄火', t3.text('slideLabel') === '滑动启动车辆' && hsOf(t3).indexOf('发动机 已熄火') !== -1, t3.text('slideLabel') + ' | ' + hsOf(t3));
     t3.close();
-    // engineStatus:2 + 无 engineSpeed → 运行中（退回 status==2）
+    // engineStatus:2 + 无 engineSpeed → 未获取（2.1.9：status==2 不可靠，缺转速不猜）
     const t4 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2 }) });
     await waitFor(() => t4.visible('app'), 5000);
     await sleep(300);
-    check('13-eng', '2+无转速 → 运行中（退回 status==2）', t4.text('slideLabel') === '滑动熄火' && hsOf(t4).indexOf('发动机 运行中') !== -1, t4.text('slideLabel') + ' | ' + hsOf(t4));
+    check('13-eng', '2+无转速 → 未获取', t4.text('slideLabel') === '滑动启动车辆' && hsOf(t4).indexOf('发动机 未获取') !== -1, t4.text('slideLabel') + ' | ' + hsOf(t4));
+    check('13-eng', '2+无转速 → 控车页未获取', t4.text('cs-OpenEngine') === '未获取', t4.text('cs-OpenEngine'));
     t4.close();
     // 无 engineStatus 字段 → 未获取（不猜）
     const t5 = await boot({ heartbeat: 30, statusData: Object.assign({}, base) });

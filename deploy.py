@@ -22,8 +22,25 @@ by the download server), saving ~14KB of payload; the source file stays in
 public/ for `cap sync` and for building the download-server copy
 (see _min_viewer3d). Run `python3 deploy.py --check` to measure the payload
 without deploying.
+
+Incremental update (2.1.9, public/update-loader.js): index.html no longer
+has static <script src> tags for the six often-changed JS files; a single
+boot loader fetches https://wwd.yxmama.com/app-update/manifest.json and
+loads server copies only for files whose manifest version is newer than the
+bundled one, otherwise local files (3s timeout / offline / fetch failure all
+fall back to local). build_app_update() generates the minified server copies
+(full viewer3d.js WITH MODEL_FILES, for native) plus manifest.json from the
+BUNDLED map in update-loader.js, and uploads them to the download server
+(/opt/changan-download/files/app-update/) before the Vercel deploy; the H5
+variant of the loader (fallback URLs = the download-server root copies,
+changan-direct.js dropped) is uploaded as /opt/changan-download/files/
+update-loader.js and referenced by the deployed index.html as
+https://wwd.yxmama.com/update-loader.js?v=1. A later JS-only hotfix needs
+no repackaging: upload the changed file to app-update/ and bump its version
+in the server manifest.json.
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -36,6 +53,17 @@ PROJECT_ID = "prj_XG0fJal5BidS7AcKNBvJzuuGQYBv"
 PROJECT_NAME = "changan-car-control-free"
 ARGS_FILE = "/tmp/vercel-deploy-args.json"
 MAX_ARG = 131072
+# 增量更新：服务端清单与版本化文件
+UPDATE_DIR = "/tmp/changan-app-update"
+UPDATE_BASE_URL = "https://wwd.yxmama.com/app-update"
+UPDATE_LOADER_URL = "https://wwd.yxmama.com/update-loader.js?v=1"
+UPDATE_FILES = ["viewer3d.js", "tokenvault.js", "app.js", "features209.js", "changan-direct.js", "userlog.js"]
+# BUNDLED key -> 文件名（update-loader.js 里 k 字段的映射）
+UPDATE_KEY_FILE = {"viewer3d": "viewer3d.js", "tokenvault": "tokenvault.js", "app": "app.js", "features209": "features209.js", "direct": "changan-direct.js", "userlog": "userlog.js"}
+SSH_KEY = "/home/hatch/.ssh/id_changan_server"
+SSH_OPTS = "-o UserKnownHostsFile=/home/hatch/.ssh/known_hosts"
+SERVER = "root@203.160.55.207"
+SERVER_FILES_DIR = "/opt/changan-download/files"
 
 
 def read_text(p):
@@ -184,48 +212,123 @@ def _min_tokenvault(text):
     return minify_text("public/tokenvault.js", text)
 
 
+def _read_bundled():
+    """从 public/update-loader.js 的 BUNDLED 表读包内版本号 {key: int}。"""
+    src = read_text(f"{APP_DIR}/public/update-loader.js")
+    m = re.search(r"var BUNDLED = \{([^}]*)\}", src)
+    if not m:
+        raise SystemExit("BUNDLED map not found in public/update-loader.js")
+    out = {}
+    for k, v in re.findall(r"(\w+):\s*(\d+)", m.group(1)):
+        out[k] = int(v)
+    for k in UPDATE_KEY_FILE:
+        if k not in out:
+            raise SystemExit(f"BUNDLED missing key {k} in public/update-loader.js")
+    return out
+
+
+def _app_version():
+    pkg = json.loads(read_text(f"{APP_DIR}/package.json"))
+    return pkg["version"]
+
+
+def _h5_loader_variant():
+    """H5 用的 update-loader.js 变体：FILES 表改写成 H5 实际 fallback 地址
+    （下载站根目录旧版外链 + Vercel 上的 app.js），去掉原生专用的
+    changan-direct.js；BUNDLED 版本号与原生版一致。"""
+    src = read_text(f"{APP_DIR}/public/update-loader.js")
+    h5_files = ("var FILES = [{ k: 'viewer3d', f: 'viewer3d.js', src: 'https://wwd.yxmama.com/viewer3d.js' }, "
+                "{ k: 'tokenvault', f: 'tokenvault.js', src: 'https://wwd.yxmama.com/tokenvault.js?v=2' }, "
+                "{ k: 'app', f: 'app.js', src: 'app.js' }, "
+                "{ k: 'features209', f: 'features209.js', src: 'https://wwd.yxmama.com/features209.js?v=217' }, "
+                "{ k: 'userlog', f: 'userlog.js', src: 'https://wwd.yxmama.com/userlog.js?v=1' }];")
+    new, n = re.subn(r"var FILES = \[.*?\];", h5_files, src, count=1)
+    if n != 1:
+        raise SystemExit("H5 loader variant: FILES line not found in public/update-loader.js")
+    return minify_text("public/update-loader.js", new)
+
+
+def build_app_update():
+    """生成增量更新服务端文件到 UPDATE_DIR：六个 JS 的 minified 副本
+    （viewer3d.js 用完整版，带 MODEL_FILES，供原生增量加载）+ manifest.json。
+    返回 (staging_dir, manifest_dict)。只生成不上传，上传见 upload_app_update。"""
+    bundled = _read_bundled()
+    version = _app_version()
+    os.makedirs(UPDATE_DIR, exist_ok=True)
+    manifest = {"version": version, "files": {}}
+    for fname in UPDATE_FILES:
+        src = read_text(f"{APP_DIR}/public/{fname}")
+        out = minify_text(f"public/{fname}", src)
+        with open(os.path.join(UPDATE_DIR, fname), "w", encoding="utf-8") as f:
+            f.write(out)
+        key = [k for k, v in UPDATE_KEY_FILE.items() if v == fname][0]
+        v = bundled[key]
+        manifest["files"][fname] = {"v": v, "url": f"{UPDATE_BASE_URL}/{fname}?v={v}"}
+    with open(os.path.join(UPDATE_DIR, "manifest.json"), "w", encoding="utf-8") as f:
+        f.write(json.dumps(manifest, ensure_ascii=False, separators=(",", ":")))
+    return UPDATE_DIR, manifest
+
+
+def upload_app_update():
+    """生成增量更新文件并传到下载服务器（app-update/ + H5 版 loader），
+    改属主权限并验证 manifest.json 可访问且带跨域头。失败直接退出，
+    因为 H5 部署依赖这些文件。"""
+    staging, manifest = build_app_update()
+    h5_loader = _h5_loader_variant()
+    with open(os.path.join(staging, "update-loader-h5.js"), "w", encoding="utf-8") as f:
+        f.write(h5_loader)
+    print(f"app-update staging: {staging} (version {manifest['version']})")
+    for fname in UPDATE_FILES + ["manifest.json"]:
+        print(f"  {fname}: {os.path.getsize(os.path.join(staging, fname))} bytes")
+    rsync = ["rsync", "-av", "--no-owner", "--no-group", "-e", f"ssh -i {SSH_KEY} {SSH_OPTS}",
+             staging + "/", f"{SERVER}:{SERVER_FILES_DIR}/app-update/"]
+    r = subprocess.run(rsync, capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        print(r.stdout[-1500:], file=sys.stderr)
+        print(r.stderr[-1500:], file=sys.stderr)
+        raise SystemExit("rsync app-update failed")
+    remote = (
+        f"cp {SERVER_FILES_DIR}/app-update/update-loader-h5.js {SERVER_FILES_DIR}/update-loader.js && "
+        f"rm {SERVER_FILES_DIR}/app-update/update-loader-h5.js && "
+        f"chown -R www-data:www-data {SERVER_FILES_DIR}/app-update {SERVER_FILES_DIR}/update-loader.js && "
+        f"chmod 644 {SERVER_FILES_DIR}/app-update/* {SERVER_FILES_DIR}/update-loader.js"
+    )
+    r = subprocess.run(["ssh", "-i", SSH_KEY, SSH_OPTS, SERVER, remote],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        print(r.stdout[-1500:], file=sys.stderr)
+        print(r.stderr[-1500:], file=sys.stderr)
+        raise SystemExit("remote app-update finalize failed")
+    r = subprocess.run(["curl", "-s", "-I", f"{UPDATE_BASE_URL}/manifest.json"],
+                       capture_output=True, text=True, timeout=30)
+    head = r.stdout or ""
+    if "200" not in head.split("\n")[0]:
+        print(head[:1000], file=sys.stderr)
+        raise SystemExit("manifest.json not reachable on server")
+    if "access-control-allow-origin" not in head.lower():
+        print(head[:1000], file=sys.stderr)
+        raise SystemExit("manifest.json missing CORS header (check Caddy /app-update/* handle)")
+    print("app-update uploaded + manifest verified (200 + CORS)")
+
+
 def build_payload():
     """Build the deployment JSON (minified) and return (args, payload_bytes).
-    viewer3d.js 不在部署文件清单里：index.html 里的相对引用在部署副本中改写成
-    绝对地址 https://wwd.yxmama.com/viewer3d.js（下载服务器上的同版本文件），
-    省约 14KB payload；index.html 源码里的相对路径不动，原生 cap sync 仍读本地文件。
-    features209.js 同理：2.0.9 新功能模块（约 17KB minified）走同一模式外链，
-    部署前先把同版本 minified 副本传到下载服务器，否则 H5 部署后新功能加载不到。"""
+    index.html 里的六个常改 JS 不再有静态 <script src> 标签，改由
+    update-loader.js 启动时按清单决定走本地还是服务端；部署副本里 loader
+    标签改写成下载站地址 https://wwd.yxmama.com/update-loader.js?v=1，
+    loader 文件本身由 upload_app_update() 提前传到下载服务器（H5 变体）。"""
     html = minify_text("public/index.html", read_text(f"{APP_DIR}/public/index.html"))
-    html = html.replace('src="viewer3d.js"', 'src="https://wwd.yxmama.com/viewer3d.js"')
-    html = html.replace("src='viewer3d.js'", "src='https://wwd.yxmama.com/viewer3d.js'")
-    if "viewer3d.js" in html.replace("https://wwd.yxmama.com/viewer3d.js", ""):
-        raise SystemExit("viewer3d.js rewrite failed: relative src remains in deployed index.html")
-    # features209.js 带版本号查询串（?v=217）：Cloudflare 边缘会缓存旧副本，
-    # 换 URL 才能让所有用户立刻拿到新文件；下次改 features209.js 时把版本号一起改。
-    html = html.replace('src="features209.js"', 'src="https://wwd.yxmama.com/features209.js?v=217"')
-    html = html.replace("src='features209.js'", "src='https://wwd.yxmama.com/features209.js?v=217'")
-    if "features209.js" in html.replace("https://wwd.yxmama.com/features209.js?v=217", ""):
-        raise SystemExit("features209.js rewrite failed: relative src remains in deployed index.html")
-    # 启动页 logo 同理：部署前先把 public/app-icon.png 传到下载服务器，部署副本改写成绝对地址
+    # 增量更新加载器标签改写成下载站地址（H5 变体文件由 upload_app_update()
+    # 提前传到下载服务器）；六个常改 JS 的加载改由 loader 按清单决定。
+    html = html.replace('src="update-loader.js"', f'src="{UPDATE_LOADER_URL}"')
+    html = html.replace("src='update-loader.js'", f"src='{UPDATE_LOADER_URL}'")
+    if "update-loader.js" in html.replace(UPDATE_LOADER_URL, ""):
+        raise SystemExit("update-loader.js rewrite failed: relative src remains in deployed index.html")
+    # 启动页 logo：部署前先把 public/app-icon.png 传到下载服务器，部署副本改写成绝对地址
     html = html.replace('src="app-icon.png"', 'src="https://wwd.yxmama.com/app-icon.png"')
     html = html.replace("src='app-icon.png'", "src='https://wwd.yxmama.com/app-icon.png'")
     if "app-icon.png" in html.replace("https://wwd.yxmama.com/app-icon.png", ""):
         raise SystemExit("app-icon.png rewrite failed: relative src remains in deployed index.html")
-    # userlog.js 同 features209.js 模式外链：部署前先把同版本 minified 副本传到
-    # 下载服务器，否则 H5 部署后日志模块加载不到。版本号 ?v=1，改 userlog.js 时一起改。
-    html = html.replace('src="userlog.js"', 'src="https://wwd.yxmama.com/userlog.js?v=1"')
-    html = html.replace("src='userlog.js'", "src='https://wwd.yxmama.com/userlog.js?v=1'")
-    if "userlog.js" in html.replace("https://wwd.yxmama.com/userlog.js?v=1", ""):
-        raise SystemExit("userlog.js rewrite failed: relative src remains in deployed index.html")
-    # tokenvault.js 同 userlog.js 模式外链：部署前先把同版本 minified 副本传到
-    # 下载服务器，否则 H5 部署后保活模块加载不到。版本号 ?v=2，改 tokenvault.js 时一起改。
-    html = html.replace('src="tokenvault.js"', 'src="https://wwd.yxmama.com/tokenvault.js?v=2"')
-    html = html.replace("src='tokenvault.js'", "src='https://wwd.yxmama.com/tokenvault.js?v=2'")
-    if "tokenvault.js" in html.replace("https://wwd.yxmama.com/tokenvault.js?v=2", ""):
-        raise SystemExit("tokenvault.js rewrite failed: relative src remains in deployed index.html")
-    # changan-direct.js 是原生专用的直连模块，H5 部署包里根本没有这个文件：
-    # 留着标签每次打开 H5 都会 404（Vercel 回 "The page could not be found"，
-    # 疑似部署版 SyntaxError: Unexpected identifier 'page' 的来源），还白白多一次请求。
-    # 只在部署副本里去掉，仓库 index.html 里的标签不动，原生 cap sync 仍读本地文件。
-    html = re.sub(r"<script\s+src=['\"]changan-direct\.js['\"]\s*>\s*</script>", "", html)
-    if "changan-direct.js" in html:
-        raise SystemExit("changan-direct.js strip failed: tag remains in deployed index.html")
     files = [
         {"file": "public/index.html", "data": html, "encoding": "utf-8"},
         {"file": "public/styles.css", "data": minify_text("public/styles.css", read_text(f"{APP_DIR}/public/styles.css")), "encoding": "utf-8"},
@@ -260,7 +363,15 @@ def main():
         for f in args["requestBody"]["files"]:
             print(f"  {f['file']}: {len(f['data'].encode('utf-8'))} bytes")
         print(f"payload {payload_bytes} bytes (limit {MAX_ARG}, headroom {MAX_ARG - payload_bytes})")
+        staging, manifest = build_app_update()
+        print(f"app-update staging: {staging}")
+        for fname in UPDATE_FILES + ["manifest.json"]:
+            print(f"  {fname}: {os.path.getsize(os.path.join(staging, fname))} bytes")
+        print(f"  manifest: {json.dumps(manifest, ensure_ascii=False)}")
+        print(f"  h5 loader: {len(_h5_loader_variant().encode('utf-8'))} bytes")
         return None
+    # 先传增量更新文件到下载服务器（H5 部署依赖这些文件），再部署 H5。
+    upload_app_update()
     with open(ARGS_FILE, "w") as f:
         f.write(json.dumps(args, ensure_ascii=False))
     print(f"payload {payload_bytes} bytes, deploying...")
