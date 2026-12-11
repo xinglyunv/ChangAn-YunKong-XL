@@ -845,7 +845,14 @@
   // 没有对应字段——这里只列命中情况，不编字段、不编状态。
   var DIAG_ITEMS = [
     ['锁', ['driverdoorlock', 'passengerdoorlock', 'rearleftdoorlock', 'rearrightdoorlock', 'locked', 'lockstatus', 'doorlockstatus']],
-    ['发动机', ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus', 'enginespeed']],
+    ['发动机状态', ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']],
+    ['发动机转速', ['enginespeed']],
+    ['在线', ['online', 'isonline', 'caronline', 'vehicleonline', 'terminalonline']],
+    ['数据时间', ['updatetime', 'datatime', 'collecttime', 'timestamp', 'gpstime', 'time']],
+    ['车速', ['speed', 'gpsspeed']],
+    ['电瓶电压', ['batteryvoltage']],
+    ['水温', ['enginewatertemp']],
+    ['点火累计里程', ['ignitecumulativemileage']],
     ['车窗', ['windowstatus', 'frontleftwindow', 'frontrightwindow', 'rearleftwindow', 'rearrightwindow', 'driverwindow', 'diverwindow', 'frontleftdoorwindow', 'frontrightdoorwindow']],
     ['天窗', ['sunroof', 'skywindow', 'skywindowsstatus', 'skywindowstatus', 'dormerstatus', 'dormer', 'skylight']],
     ['挡位', ['gear', 'gearstatus', 'gearposition', 'shiftposition']],
