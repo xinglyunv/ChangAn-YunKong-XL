@@ -150,7 +150,19 @@
   function looksExpired(m) { return /token/i.test(m || '') && /(expir|invalid|已过期|失效)/i.test(m || ''); }
   async function refreshToken(rt) {
     var url = MIOV + '/cac/api/v1/oauth2/refresh_token?client_id=' + MIOV_CLIENT_ID + '&refresh_token=' + encodeURIComponent(rt) + '&grant_type=refresh_token';
-    return getJson(url);
+    var j = await getJson(url);
+    /* 该端点回扁平 OAuth 格式 {status_code,message,access_token,expires_in,
+       refresh_token}，没有 code/data 包裹（2026-12-11 实测）。旧代码按
+       {code:0,data:{}} 认，刷新次次成功却被当失败丢弃，半小时必掉登录。
+       这里统一归一成 {code:0,data:{...}}，调用方不用改。 */
+    if (j && !j.data && typeof j.access_token === 'string' && j.access_token) {
+      return { code: 0, msg: j.message || '', data: { access_token: j.access_token, refresh_token: j.refresh_token || null, expires_in: Number(j.expires_in) || 0 } };
+    }
+    if (j && !j.data && (j.status_code !== undefined || j.message)) {
+      var dead = String(j.status_code) === '40007' || /不合法|失效|过期|invalid|expired/i.test(j.message || '');
+      return { code: dead ? 2 : (j.status_code || -1), msg: j.message || '' };
+    }
+    return j;
   }
   /* token 过期时间：登录/刷新返回的 expires_in 换算成绝对时间戳存起来，
      没它就没法提前刷新，只能等 code==2 再抢刷。 */
@@ -267,7 +279,12 @@
     // 换 open_token 也可能轮换 refresh_token：不保存就等于丢了新凭证，
     // 下次 access_token 过期再刷旧的就刷不动，直接回登录页。
     var nrt = j.refresh_token || (j.data && j.data.refresh_token);
-    if (nrt) saveTokens(null, nrt);
+    if (nrt) {
+      saveTokens(null, nrt);
+      /* 开放网关换 token 轮换了 RT：保活开着时立刻回传服务器，
+         否则服务器队列拿旧 RT 刷会被拒。开关关着时 uploadCurrent 是 no-op。 */
+      try { if (window.CATV) window.CATV.uploadCurrent(); } catch (e) {}
+    }
     return j;
   }
 
