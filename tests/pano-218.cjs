@@ -130,7 +130,9 @@ function newEnv(statusData, panoQueue) {
   check('parsePano 相对路径不补全、不进列表', parsed.every((p) => p.url.indexOf('/rel/') === -1));
   check('parsePano 相对路径记日志', envA.logs.some((l) => l.indexOf('相对路径图片值未补全 key=url') !== -1), envA.logs.filter((l) => l.indexOf('相对路径') !== -1).join(' | '));
 
-  // 首页常驻状态行（真实形态 mock：2+850 运行中、driverDoorLock:1 未锁、天窗 2 全开、窗 0 已关、门无字段未获取）
+  // 首页常驻状态行（真实形态 mock：2+850→872 转速波动判运行中、driverDoorLock:1 未锁、天窗 2 全开、窗 0 已关、门无字段未获取）
+  tA.window.CA.rs(Object.assign({}, envA.statusData, { enginespeed: 872, updatetime: new Date(Date.now() + 60000).toISOString().replace('T', ' ').slice(0, 19) }));
+  await sleep(200);
   const hs = (docA.getElementById('hsRow') || {}).textContent || '';
   check('首页状态行：锁未锁', hs.indexOf('锁 未锁') !== -1, hs);
   check('首页状态行：发动机运行中（2+850）', hs.indexOf('发动机 运行中') !== -1, hs);
