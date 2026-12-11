@@ -557,13 +557,16 @@ async function main() {
   {
     const base = { remainingfuel: 60, fuelleftover: 30, remainedoilmile: 400, fuelconsumption100km: 7.5, lftyrepressure: 240, rftyrepressure: 242, lrtyrepressure: 238, rrtyrepressure: 241, environmentaltemp: 12, totalmileage: 12345 };
     const hsOf = (t) => t.text('hsRow') || '';
-    // engineStatus:2 + engineSpeed:850 → 运行中
+    // engineStatus:2 + engineSpeed:850 单采样 → 未获取（证据不足）；转速波动 850→872 → 运行中
     const t1 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 850 }) });
     await waitFor(() => t1.visible('app'), 5000);
     await sleep(300);
-    check('13-eng', '2+850rpm → 运行中（滑钮文案滑动熄火）', t1.text('slideLabel') === '滑动熄火', t1.text('slideLabel'));
-    check('13-eng', '2+850rpm → 首页状态行发动机运行中', hsOf(t1).indexOf('发动机 运行中') !== -1, hsOf(t1));
-    check('13-eng', '2+850rpm → 控车页发动机运行中', t1.text('cs-OpenEngine') === '发动机运行中', t1.text('cs-OpenEngine'));
+    check('13-eng', '2+850rpm 单采样 → 未获取（不误报）', hsOf(t1).indexOf('发动机 未获取') !== -1, hsOf(t1));
+    t1.window.CA.rs(Object.assign({}, base, { enginestatus: 2, enginespeed: 872 }));
+    await sleep(200);
+    check('13-eng', '转速波动 850→872 → 运行中（滑钮文案滑动熄火）', t1.text('slideLabel') === '滑动熄火', t1.text('slideLabel'));
+    check('13-eng', '转速波动 → 首页状态行发动机运行中', hsOf(t1).indexOf('发动机 运行中') !== -1, hsOf(t1));
+    check('13-eng', '转速波动 → 控车页发动机运行中', t1.text('cs-OpenEngine') === '发动机运行中', t1.text('cs-OpenEngine'));
     t1.close();
     // engineStatus:2 + engineSpeed:695 → 已熄火（695 是熄火残值）
     const t2 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 695 }) });
@@ -653,17 +656,23 @@ async function main() {
     await sleep(300);
     check('14-fresh', '850rpm + 数据时间 2 小时前 → 未获取', hsOf(a2).indexOf('发动机 未获取') !== -1, hsOf(a2));
     a2.close();
-    // 转速 850 + online true → 运行中
+    // 转速 850 + online true 单采样 → 未获取（online 不再单独算新鲜/运行证据）；波动后运行中
     const a3 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 850, online: 1 }) });
     await waitFor(() => a3.visible('app'), 5000);
     await sleep(300);
-    check('14-fresh', '850rpm + online=1 → 运行中', hsOf(a3).indexOf('发动机 运行中') !== -1, hsOf(a3));
+    check('14-fresh', '850rpm + online=1 单采样 → 未获取', hsOf(a3).indexOf('发动机 未获取') !== -1, hsOf(a3));
+    a3.window.CA.rs(Object.assign({}, base, { enginestatus: 2, enginespeed: 868, online: 1 }));
+    await sleep(200);
+    check('14-fresh', '850→868 波动 + online=1 → 运行中', hsOf(a3).indexOf('发动机 运行中') !== -1, hsOf(a3));
     a3.close();
-    // 转速 850 + 数据时间 1 分钟前 → 运行中
+    // 转速 850 + 数据时间 1 分钟前单采样 → 未获取；下一采样波动 → 运行中
     const a4 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 850, updatetime: now - 60 * 1000 }) });
     await waitFor(() => a4.visible('app'), 5000);
     await sleep(300);
-    check('14-fresh', '850rpm + 数据时间 1 分钟前 → 运行中', hsOf(a4).indexOf('发动机 运行中') !== -1, hsOf(a4));
+    check('14-fresh', '850rpm + 数据时间 1 分钟前单采样 → 未获取', hsOf(a4).indexOf('发动机 未获取') !== -1, hsOf(a4));
+    a4.window.CA.rs(Object.assign({}, base, { enginestatus: 2, enginespeed: 866, updatetime: now }));
+    await sleep(200);
+    check('14-fresh', '850→866 波动 → 运行中', hsOf(a4).indexOf('发动机 运行中') !== -1, hsOf(a4));
     a4.close();
     // 转速 0 + offline → 已熄火（转速<=0 不查新鲜度）
     const a5 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 0, online: 0 }) });
@@ -675,7 +684,7 @@ async function main() {
     const a6 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 850 }) });
     await waitFor(() => a6.visible('app'), 5000);
     await sleep(300);
-    check('14-stale', '下发前 850rpm → 运行中', hsOf(a6).indexOf('发动机 运行中') !== -1, hsOf(a6));
+    check('14-stale', '下发前 850rpm 单采样 → 未获取', hsOf(a6).indexOf('发动机 未获取') !== -1, hsOf(a6));
     a6.window.CA._testMarkOpRpm();
     a6.window.CA.rs(Object.assign({}, base, { enginestatus: 2, enginespeed: 852 }));
     await sleep(200);
@@ -684,6 +693,42 @@ async function main() {
     await sleep(200);
     check('14-stale', '转速变到 900（真数据） → 恢复运行中', hsOf(a6).indexOf('发动机 运行中') !== -1, hsOf(a6));
     a6.close();
+  }
+
+  console.log('== ⑮ 发动机三修（冻结残值一票否决 / 单采样不误报） ==');
+  {
+    const base = { remainingfuel: 60, fuelleftover: 30, remainedoilmile: 400, fuelconsumption100km: 7.5, lftyrepressure: 240, rftyrepressure: 242, lrtyrepressure: 238, rrtyrepressure: 241, environmentaltemp: 12, totalmileage: 12345 };
+    const hsOf = (t) => t.text('hsRow') || '';
+    const now = Date.now();
+    // 熄火冻结：status 卡 2、转速冻 850、online=1、数据时间持续刷新，跨度 3 分钟纹丝不动 → 已熄火
+    const b1 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 850, online: 1, speed: 0, updatetime: now - 180000 }) });
+    await waitFor(() => b1.visible('app'), 5000);
+    await sleep(300);
+    check('15-eng', '冻结 850 首采样 → 未获取（不误报运行中）', hsOf(b1).indexOf('发动机 未获取') !== -1, hsOf(b1));
+    b1.window.CA.rs(Object.assign({}, base, { enginestatus: 2, enginespeed: 850, online: 1, speed: 0, updatetime: now }));
+    await sleep(200);
+    check('15-eng', '转速冻 850 跨 3 分钟 → 已熄火（一票否决）', hsOf(b1).indexOf('发动机 已熄火') !== -1, hsOf(b1));
+    b1.close();
+    // online=1 但数据时间 2 小时前 → 未获取（online 不再放行旧数据）
+    const b2 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 850, online: 1, updatetime: now - 2 * 3600 * 1000 }) });
+    await waitFor(() => b2.visible('app'), 5000);
+    await sleep(300);
+    check('15-eng', 'online=1 + 数据 2 小时前 → 未获取', hsOf(b2).indexOf('发动机 未获取') !== -1, hsOf(b2));
+    b2.close();
+    // 行驶：车速>0 + 转速 2200 → 运行中（单采样即可）
+    const b3 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 2200, speed: 60, online: 1, updatetime: now }) });
+    await waitFor(() => b3.visible('app'), 5000);
+    await sleep(300);
+    check('15-eng', '车速 60 + 2200rpm → 运行中', hsOf(b3).indexOf('发动机 运行中') !== -1, hsOf(b3));
+    b3.close();
+    // 真怠速波动：830→858→841 → 运行中
+    const b4 = await boot({ heartbeat: 30, statusData: Object.assign({}, base, { enginestatus: 2, enginespeed: 830, speed: 0, online: 1, updatetime: now - 60000 }) });
+    await waitFor(() => b4.visible('app'), 5000);
+    await sleep(300);
+    b4.window.CA.rs(Object.assign({}, base, { enginestatus: 2, enginespeed: 858, speed: 0, online: 1, updatetime: now }));
+    await sleep(200);
+    check('15-eng', '真怠速波动 830→858 → 运行中', hsOf(b4).indexOf('发动机 运行中') !== -1, hsOf(b4));
+    b4.close();
   }
 
   const groups = {};
