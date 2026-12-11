@@ -38,14 +38,17 @@ variant of the loader (fallback URLs = the download-server root copies,
 changan-direct.js dropped) is uploaded as /opt/changan-download/files/
 update-loader.js and referenced by the deployed index.html as
 https://wwd.yxmama.com/update-loader.js?v=1. The manifest's file URLs point
-at jsDelivr (pinned to the release tag vX.Y.Z), NOT at the download server:
-wwd sits behind Cloudflare free with no China nodes, and domestic script
-loads from it stall; jsDelivr has China nodes. Server copies are still
-uploaded as backup. If the release tag is not created yet, jsDelivr 404s
-and the loader falls back to local files, so it degrades safely. A later
-JS-only hotfix needs no repackaging: upload the changed file to app-update/
-and bump its version in the server manifest.json (URL stays jsDelivr,
-pinned to the commit that holds the fix).
+at Gitee release attachments (xinglyunx/ChangAn-YunKong-XL, fixed `update`
+release, replaced in place; manifest.json lives there too), NOT
+at the download server: wwd sits behind Cloudflare free with no China nodes,
+and domestic script loads from it stall; jsDelivr is equally unreachable on
+some domestic networks (seen 2026-12-11). Server copies are still uploaded
+as backup. If a release attachment is not uploaded yet, Gitee 404s and the
+loader falls back to local files, so it degrades safely. A later JS-only
+hotfix needs no repackaging: replace the changed file + manifest.json on the Gitee `update` release
+and bump its version in manifest.json (URLs stay Gitee). The loader is
+cache-first: startup never waits for the network, updates apply next launch.
+index.html/styles.css are in the hot-update list too (loader itself is not).
 """
 import base64
 import hashlib
@@ -64,15 +67,16 @@ MAX_ARG = 131072
 # 增量更新：服务端清单与版本化文件（仍传到下载服务器做备份）
 UPDATE_DIR = "/tmp/changan-app-update"
 UPDATE_BASE_URL = "https://wwd.yxmama.com/app-update"
-# 清单里的文件地址走 jsDelivr（国内有节点），不用下载站地址：wwd 在
-# Cloudflare 免费版后面、无中国节点，国内拉脚本会卡住冷启动。tag 由发版时
-# 创建的 GitHub Release 提供（vX.Y.Z）；tag 还没建出来时 jsDelivr 返回
-# 404，加载器回退本地文件，不会卡住。
-MANIFEST_CDN_BASE = "https://cdn.jsdelivr.net/gh/xinglyunv/ChangAn-YunKong-XL"
+# 清单里的文件地址走码云发版附件（国内直连），不用 jsDelivr，也不用下载站
+# 地址：wwd 在 Cloudflare 免费版后面、无中国节点，国内拉脚本会卡住冷启动；
+# jsDelivr 在部分国内网络下同样不通（2026-12-11 实测）。附件由发版时传到
+# 码云仓库 xinglyunx/ChangAn-YunKong-XL 的 Release（vX.Y.Z）上；附件还没
+# 传上去时码云返回 404，加载器回退本地文件，不会卡住。
+MANIFEST_CDN_BASE = "https://gitee.com/xinglyunx/ChangAn-YunKong-XL"
 UPDATE_LOADER_URL = "https://wwd.yxmama.com/update-loader.js?v=1"
-UPDATE_FILES = ["viewer3d.js", "tokenvault.js", "app.js", "features209.js", "changan-direct.js", "userlog.js"]
+UPDATE_FILES = ["viewer3d.js", "tokenvault.js", "app.js", "features209.js", "changan-direct.js", "userlog.js", "index.html", "styles.css"]
 # BUNDLED key -> 文件名（update-loader.js 里 k 字段的映射）
-UPDATE_KEY_FILE = {"viewer3d": "viewer3d.js", "tokenvault": "tokenvault.js", "app": "app.js", "features209": "features209.js", "direct": "changan-direct.js", "userlog": "userlog.js"}
+UPDATE_KEY_FILE = {"viewer3d": "viewer3d.js", "tokenvault": "tokenvault.js", "app": "app.js", "features209": "features209.js", "direct": "changan-direct.js", "userlog": "userlog.js", "html": "index.html", "css": "styles.css"}
 SSH_KEY = "/home/hatch/.ssh/id_changan_server"
 SSH_OPTS = "-o UserKnownHostsFile=/home/hatch/.ssh/known_hosts"
 SERVER = "root@203.160.55.207"
@@ -101,17 +105,24 @@ def _restore_quoted(text, spans):
 
 
 def _min_css(text):
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     text, spans = _protect_quoted(text)
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"\s*([{}:;,>])\s*", r"\1", text)
     text = text.replace(";}", "}")
+    # 0px/0em 等零长度去单位（% 不动，hsl/渐变里 0% 不能省）；#aabbcc -> #abc
+    text = re.sub(r"(?<![\d.])0(?:px|em|rem|vw|vh|vmin|vmax|pt|pc|cm|mm|in|ch|ex)\b", "0", text)
+    text = re.sub(r"#([0-9a-fA-F])\1([0-9a-fA-F])\2([0-9a-fA-F])\3\b", r"#\1\2\3", text)
+    # 0.5 -> .5（前面是数字或点时不动，避免 10.5 变 1.5）
+    text = re.sub(r"(?<![\d.])0\.(\d)", r".\1", text)
     text = _restore_quoted(text, spans)
     return text.strip()
 
 
 def _min_html(text):
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    # 属性值无空格/特殊字符时去掉引号（src/href 保留引号：部署改写逻辑按带引号匹配）
+    text = re.sub(r'\b(class|id|type|name|value|placeholder|maxlength|inputmode|autocomplete|autocapitalize|spellcheck|lang|charset|content|rel|for|role|aria-label|data-[\w-]+)="([A-Za-z0-9_\-.:#]+)"', r"\1=\2", text)
     text, spans = _protect_quoted(text)
     text = re.sub(r">\s+<", "><", text)
     text = re.sub(r"\s+", " ", text)
@@ -124,7 +135,10 @@ def _min_html(text):
 
 
 def _min_js(text):
+    # 先保护引号内文本再删块注释：字符串里的 /*（如 Accept: */*）不能当注释删
+    text, _spans = _protect_quoted(text)
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = _restore_quoted(text, _spans)
     text = re.sub(r"(?m)^\s*//[^\n]*\n", "", text)
     lines = []
     for line in text.split("\n"):
@@ -148,6 +162,11 @@ def _min_js(text):
             line = re.sub(r"\s+", " ", line)
             line = re.sub(r"\s*([=,;:\(\)\{\}])\s*", r"\1", line)
             line = re.sub(r"\s*(&&|\|\||<|>|\&|\||!|%)\s*", r"\1", line)
+            line = re.sub(r"\s*\?\s*", "?", line)
+            line = re.sub(r";\}", "}", line)
+            line = re.sub(r"\}\s+(else|catch|finally)\b", r"}\1", line)
+            line = re.sub(r"\b(return|typeof|case)\s+(?=\x00)", r"\1", line)
+            line = re.sub(r"\bfunction\s+\(", "function(", line)
             line = _restore_quoted(line, spans)
         lines.append(line)
     # join adjacent lines where the boundary is unambiguous, saving the
@@ -250,11 +269,11 @@ def _h5_loader_variant():
     （下载站根目录旧版外链 + Vercel 上的 app.js），去掉原生专用的
     changan-direct.js；BUNDLED 版本号与原生版一致。"""
     src = read_text(f"{APP_DIR}/public/update-loader.js")
-    h5_files = ("var FILES = [{ k: 'viewer3d', f: 'viewer3d.js', src: 'https://wwd.yxmama.com/viewer3d.js' }, "
-                "{ k: 'tokenvault', f: 'tokenvault.js', src: 'https://wwd.yxmama.com/tokenvault.js?v=2' }, "
-                "{ k: 'app', f: 'app.js', src: 'app.js' }, "
-                "{ k: 'features209', f: 'features209.js', src: 'https://wwd.yxmama.com/features209.js?v=217' }, "
-                "{ k: 'userlog', f: 'userlog.js', src: 'https://wwd.yxmama.com/userlog.js?v=1' }];")
+    h5_files = ("var FILES = [{ k: 'viewer3d', f: 'viewer3d.js', src: 'https://gitee.com/xinglyunx/ChangAn-YunKong-XL/releases/download/update/viewer3d.js', t: 'js' }, "
+                "{ k: 'tokenvault', f: 'tokenvault.js', src: 'https://gitee.com/xinglyunx/ChangAn-YunKong-XL/releases/download/update/tokenvault.js', t: 'js' }, "
+                "{ k: 'app', f: 'app.js', src: 'https://gitee.com/xinglyunx/ChangAn-YunKong-XL/releases/download/update/app.js', t: 'js' }, "
+                "{ k: 'features209', f: 'features209.js', src: 'https://gitee.com/xinglyunx/ChangAn-YunKong-XL/releases/download/update/features209.js', t: 'js' }, "
+                "{ k: 'userlog', f: 'userlog.js', src: 'https://gitee.com/xinglyunx/ChangAn-YunKong-XL/releases/download/update/userlog.js', t: 'js' }];")
     new, n = re.subn(r"var FILES = \[.*?\];", h5_files, src, count=1)
     if n != 1:
         raise SystemExit("H5 loader variant: FILES line not found in public/update-loader.js")
@@ -269,7 +288,6 @@ def build_app_update():
     version = _app_version()
     os.makedirs(UPDATE_DIR, exist_ok=True)
     manifest = {"version": version, "files": {}}
-    cdn_tag = f"v{version}"
     for fname in UPDATE_FILES:
         src = read_text(f"{APP_DIR}/public/{fname}")
         out = minify_text(f"public/{fname}", src)
@@ -277,7 +295,7 @@ def build_app_update():
             f.write(out)
         key = [k for k, v in UPDATE_KEY_FILE.items() if v == fname][0]
         v = bundled[key]
-        manifest["files"][fname] = {"v": v, "url": f"{MANIFEST_CDN_BASE}@{cdn_tag}/public/{fname}"}
+        manifest["files"][fname] = {"v": v, "url": f"{MANIFEST_CDN_BASE}/releases/download/update/{fname}"}
     with open(os.path.join(UPDATE_DIR, "manifest.json"), "w", encoding="utf-8") as f:
         f.write(json.dumps(manifest, ensure_ascii=False, separators=(",", ":")))
     return UPDATE_DIR, manifest
@@ -346,7 +364,6 @@ def build_payload():
     files = [
         {"file": "public/index.html", "data": html, "encoding": "utf-8"},
         {"file": "public/styles.css", "data": minify_text("public/styles.css", read_text(f"{APP_DIR}/public/styles.css")), "encoding": "utf-8"},
-        {"file": "public/app.js", "data": minify_text("public/app.js", read_text(f"{APP_DIR}/public/app.js")), "encoding": "utf-8"},
         {"file": "api/changan.js", "data": minify_text("api/changan.js", read_text(f"{APP_DIR}/api/changan.js")), "encoding": "utf-8"},
         {"file": "vercel.json", "data": read_text(f"{APP_DIR}/vercel.json"), "encoding": "utf-8"},
         {"file": "package.json", "data": read_text(f"{APP_DIR}/package.json"), "encoding": "utf-8"},
