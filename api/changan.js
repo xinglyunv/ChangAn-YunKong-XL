@@ -99,6 +99,16 @@ async function withRefresh(fn, token, refreshTokenValue) {
 async function refreshToken(refreshToken) {
   const url = `${MIOV}/cac/api/v1/oauth2/refresh_token?client_id=${MIOV_CLIENT_ID}&refresh_token=${E(refreshToken)}&grant_type=refresh_token`;
   const j = await getJson(url);
+  // 该端点回扁平 OAuth 格式 {status_code,message,access_token,expires_in,
+  // refresh_token}，没有 code/data 包裹（2026-12-11 实测）。旧代码按
+  // {code:0,data:{}} 认，刷新次次成功却被当失败丢弃。归一成旧形状，调用方不用改。
+  if (j && !j.data && typeof j.access_token === 'string' && j.access_token) {
+    return { code: 0, msg: j.message || '', data: { access_token: j.access_token, refresh_token: j.refresh_token || null, expires_in: Number(j.expires_in) || 0 } };
+  }
+  if (j && !j.data && (j.status_code !== undefined || j.message)) {
+    const dead = String(j.status_code) === '40007' || /不合法|失效|过期|invalid|expired/i.test(j.message || '');
+    return { code: dead ? 2 : (j.status_code || -1), msg: j.message || '' };
+  }
   return j;
 }
 
