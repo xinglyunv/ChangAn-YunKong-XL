@@ -8,7 +8,7 @@
   var L=localStorage,M=Math,ST=String,JS=JSON.stringify,TO=setTimeout,DN=Date.now;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '2.1.9';
+  var VERSION = '2.2.0';
   // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
   // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
   // 浏览器 H5 继续走同源相对路径（行为不变）。
@@ -177,7 +177,12 @@
     if (!V || !V.on()) return false;
     var f = null;
     try { f = await V.fresh(); } catch (e) { return 'offline'; }
-    if (f && f.dead) return 'dead';
+    if (f && f.dead) {
+      // 保活凭证被长安明确拒绝（多半在别处登录顶掉了）：明确告诉用户怎么恢复，
+      // 别只默默掉回登录页。调用方随后 disable() 关开关 + 走重登。
+      toast('保活凭证已失效，重新登录后在设置里重新开启保活');
+      return 'dead';
+    }
     if (f && f.token) { saveTokens(f.token, f.refreshToken); return true; }
     return 'offline';
   }
@@ -450,20 +455,44 @@
       if (err) { tc(err, NETERR); show(err); } else toast(NETERR);
     } finally { if (btn) btn.disabled = false; }
   }
+  /* 服务端配置化：易变配置（功能开关/超时/字段对照/指令定义）放管理后台
+     /admin/api/config 的 client 段，改配置不用发包也不用热更新。启动先用
+     本地缓存（没有就用内置默认）同步生效，后台拉到新配置再更新缓存，
+     下次启动用新值；拉不到永远用缓存/默认，不阻塞启动。 */
+  var CFG_DEF = { features: { pano360: true, dashcam: true, donate: true }, timeouts: { admin: 5000 }, fields: {}, commands: {} };
+  function mergeCfg(c) {
+    var d = JSON.parse(JS(CFG_DEF));
+    if (!c || typeof c !== OB) return d;
+    for (var k in d) if (c[k] && typeof c[k] === OB) for (var j in c[k]) d[k][j] = c[k][j];
+    return d;
+  }
+  var CFG = mergeCfg(null), cfgCachedResp = null;
+  try {
+    var _cc = JSON.parse(LG('ca_client_cfg') || 'null');
+    if (_cc && typeof _cc === OB) { cfgCachedResp = _cc; CFG = mergeCfg(_cc.client); }
+  } catch (e) {}
+  window.CA_CFG = CFG;
+  function applyCfgResp(cfg) {
+    if (!cfg) return;
+    if (cfg.login_mode) fn.mode = cfg.login_mode;
+    if (cfg.heartbeat_interval) fn.hbInt = cfg.heartbeat_interval | 0 || 30;
+    CFG = mergeCfg(cfg.client);
+    window.CA_CFG = CFG;
+  }
   async function fnAdmin(p) {
     try {
-      var r = await fetch(ADMIN_BASE + '/admin/api/' + p, { signal: AbortSignal.timeout(5e3) });
+      var r = await fetch(ADMIN_BASE + '/admin/api/' + p, { signal: AbortSignal.timeout((CFG.timeouts && CFG.timeouts.admin) || 5e3) });
       return await r.json();
     } catch (e) { return null; }
   }
   // 专属云变量：非 VIP 变量凭 Token 即可取；210（须登录）时退回公共变量。
   async function fnVars() {
     var names = ['donate_qrcode_wechat', 'donate_qrcode_alipay', 'donate_enabled', 'contact_info'], v = {};
-    for (var n of names) {
+    await Promise.all(names.map(async function (n) {
       var r = await fnCall('GetAppPublicData', { Name: n });
       if (!r.ok && r.code === 210) r = await fnCall('GetPublicData', { Name: n });
       if (r.ok && r.data) v[n] = r.data[n];
-    }
+    }));
     S.donateQr.wechat = v.donate_qrcode_wechat || '';
     S.donateQr.alipay = v.donate_qrcode_alipay || '';
     S.contact = v.contact_info || '';
@@ -476,12 +505,12 @@
   // 验证服务只在后台静默跑：有公告才弹横幅、有新版本才弹更新提示，其他什么都不显示。
   async function fnInit() {
     try {
-      var cfg = await fnAdmin('config');
-      if (cfg) {
-        if (cfg.login_mode) fn.mode = cfg.login_mode;
-        if (cfg.heartbeat_interval) fn.hbInt = cfg.heartbeat_interval | 0 || 30;
-      }
-      var q = await fnAdmin('qq-group');
+      applyCfgResp(cfgCachedResp);
+      // 启动请求并行发，不再串行等：config/qq/公告/版本互不依赖，
+      // 公告是否展示等 config 回来再判（多发一个请求换启动时间）。
+      var rs = await Promise.all([fnAdmin('config'), fnAdmin('qq-group'), fnAdmin('announcements'), fnAdmin('version')]);
+      var cfg = rs[0], q = rs[1], an = rs[2], ver = rs[3];
+      if (cfg) { applyCfgResp(cfg); try { LW('ca_client_cfg', JS(cfg)); } catch (e) {} }
       if (q && q.group_number && q.join_url) { S.qq = q; sT('qqLab', q.label || 'QQ交流群'); sT('qqNum', q.group_number); show($('qqRow')); }
       if (!FN_APPID) return;
       if (fn.mode === 'card_only') {
@@ -492,7 +521,6 @@
       }
       fnVars();
       if (!cfg || cfg.announcements_enabled !== false) {
-        var an = await fnAdmin('announcements');
         if (an && Array.isArray(an.announcements) && an.announcements.length) {
           var ls = [];
           an.announcements.forEach(function (a) { if (a.type === 'letter') ls.push(a); else S.pop = a; });
@@ -500,7 +528,6 @@
           if (S.token && !$('app').classList.contains(HD)) showPopup();
         }
       }
-      var ver = await fnAdmin('version');
       // B8 远程停用开关：后端版本行 halted=1 时全屏停用遮罩（haltPage 在 index.html 里），挡住后面操作。
       // 契约：GET /admin/api/version 返回 { latest_version, halted: 0/1, halt_msg }；halted 缺失或为 0 时一切照旧。
       if (ver && (ver.halted === 1 || ver.halted === true || ver.halted === '1')) {
@@ -588,18 +615,44 @@
     return new Date(s.replace(' ', 'T')).getTime();
   }
   var FRESH_MS = 10 * 60 * 1000;
-  // 新鲜度：只在转速>0 时查。online 系字段存在时以它为准（falsy=不新鲜）；
-  // 没有时看数据时间，超过 10 分钟判不新鲜；两个信号都没有返回 null（保持 2.1.9 行为）。
+  // 新鲜度（2026-12-11 三修）：online 为真不再单独算新鲜——停放时车载 modem
+  // 照样在线上报，旧逻辑被它穿透。online 明确为假 → 不新鲜；数据时间存在且
+  // 超过 10 分钟 → 不新鲜（online 为真也不放行）；两者都没有返回 null。
+  function dataTimeMs(flat) {
+    return parseDataTime(getField(flat, ['updatetime', 'datatime', 'collecttime', 'timestamp', 'gpstime', 'time']));
+  }
   function isFreshStatus(flat) {
     var on = getField(flat, ['online', 'isonline', 'caronline', 'vehicleonline', 'terminalonline']);
     if (on !== undefined) {
       var os = ST(on).toLowerCase();
       if (on === false || on === 0 || os === '0' || os === 'false' || os === 'off' || os === '') return false;
-      return true;
     }
-    var ms = parseDataTime(getField(flat, ['updatetime', 'datatime', 'collecttime', 'timestamp', 'gpstime', 'time']));
-    if (isNaN(ms)) return null;
-    return DN() - ms <= FRESH_MS;
+    var ms = dataTimeMs(flat);
+    if (!isNaN(ms)) return DN() - ms <= FRESH_MS;
+    return on !== undefined ? true : null;
+  }
+  // 转速采样历史（2026-12-11 三修）：单快照转速>0 不再算运行证据——本车熄火后
+  // 转速会冻在熄火前的值（不止 695 一种），status 卡 2、modem 在线、数据时间
+  // 新鲜，三道旧门全被穿透。真怠速转速必然波动，冻结残值纹丝不动：跨采样
+  // 比对才是证据。历史按车存 localStorage，重开 App 仍能认出冻结。
+  var rpmHist = null, rpmHistCar = null;
+  function rpmHistLoad() {
+    if (rpmHist && rpmHistCar === S.carId) return rpmHist;
+    rpmHistCar = S.carId;
+    try { rpmHist = JSON.parse(LG('changan_rpm_hist_' + S.carId) || '[]'); } catch (e) { rpmHist = []; }
+    if (!Array.isArray(rpmHist)) rpmHist = [];
+    return rpmHist;
+  }
+  function rpmSample(rpm, dataMs, now) {
+    var h = rpmHistLoad();
+    var t = isNaN(dataMs) ? now : dataMs;
+    var last = h[h.length - 1];
+    // 同一渲染会调两次判定，同快照只记一次
+    if (last && last.r === rpm && (last.t === t || now - last.w < 2000)) return h;
+    h.push({ r: rpm, t: t, w: now });
+    rpmHist = h.filter(function (x) { return x.w > now - 864e5; }).slice(-30);
+    try { LW('changan_rpm_hist_' + S.carId, JSON.stringify(rpmHist)); } catch (e) { /* 存不下不影响判定 */ }
+    return rpmHist;
   }
   // 控车下发前记一次转速（原版 markOpRpm 思路）：下发后重读车况时状态位
   // 仍为 2 且转速与记录值差 10 以内，判冻结旧值。
@@ -624,17 +677,57 @@
     opRpmMark = null;
     return false;
   }
+  // 判定口径（2026-12-11 三修，宁可未获取绝不误报运行中）：
+  // 运行中必须有「活证据」：车速>0，或转速在怠速带内跨采样真实波动
+  // （两采样均 300~1500 转、差>15 转、间隔≤5 分钟），或转速≥1500
+  // （熄火残值冻在高转速的可能性极低）。单快照怠速带转速（如 850）证据
+  // 不足 → 未获取，等下一次刷新采样比对。转速纹丝不动跨度≥2 分钟且
+  // 车速为 0 → 冻结残值，一票否决判已熄火。
   function engineRunning(flat) {
     var s = numVal(getField(flat, ['enginespeed']));
     if (isNaN(s)) return null;
     if (s < 0 || s > 12000 || s === 16383 || s === 65535) s = 0;
+    var now = DN();
+    var dms = dataTimeMs(flat);
+    var hist = rpmSample(s, dms, now);
     if (s <= 0) return false;
     var n = numVal(getField(flat, ['enginestatus', 'engine', 'remotengine', 'remoteenginestatus']));
     if (n === 2 && s > 694 && s < 696) return false;
     if (engineStaleAfterOp(flat)) return null;
-    var fr = isFreshStatus(flat);
-    if (fr === false) return null;
-    return true;
+    if (isFreshStatus(flat) === false) return null;
+    var spd = numVal(getField(flat, ['speed']));
+    if (!isNaN(spd) && spd > 0) return true;
+    var t = isNaN(dms) ? now : dms;
+    // 冻结一票否决：从最新采样往前数，转速恒定（±1）的连续段跨度≥2 分钟
+    var first = hist[hist.length - 1];
+    for (var i = hist.length - 2; i >= 0; i--) {
+      if (M.abs(hist[i].r - s) > 1) break;
+      first = hist[i];
+    }
+    if (first && (now - first.w >= 120000 || t - first.t >= 120000)) return false;
+    // 活证据：怠速带内真实波动
+    if (s >= 300 && s <= 1500) {
+      for (var j = 0; j < hist.length - 1; j++) {
+        var p = hist[j];
+        if (p.r >= 300 && p.r <= 1500 && M.abs(s - p.r) > 15 && t - p.t > 0 && t - p.t <= 300000 && now - p.w <= 300000) return true;
+      }
+      return null;
+    }
+    if (s >= 1500) return true;
+    return null;
+  }
+  // 判定未获取但转速>0（证据不足）时，20 秒后自动静默重拉一次车况拿第二
+  // 采样比对，5 分钟内最多一次，避免用户对着未获取干等或手动刷新。
+  var engRetryAt = 0;
+  function maybeEngineRetry(flat) {
+    try {
+      var s = numVal(getField(flat, ['enginespeed']));
+      if (isNaN(s) || s <= 0 || s > 12000) return;
+      if (engineRunning(flat) !== null) return;
+      if (DN() - engRetryAt < 300000) return;
+      engRetryAt = DN();
+      TO(function () { rS(false); }, 20000);
+    } catch (e) { /* 重拉失败不影响现有显示 */ }
   }
 
   /* ---------- 页面切换 ---------- */
@@ -1311,6 +1404,7 @@
       S.statusData = res.data || null;
       S.statusAt = DN();
       renderStatus(S.statusData);
+      maybeEngineRetry(flatten(S.statusData || {}));
     } catch (e) { resetDriving(); if (showToast) toast(e.message || '车况读取失败'); }
   }
 
