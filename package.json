@@ -1,1 +1,1 @@
-{"name":"changan-car-control-free","private":true,"version":"2.2.0","dependencies":{"@capacitor/android":"^9.1.0","@capacitor/cli":"^9.1.0","@capacitor/core":"^9.1.0","@capacitor/ios":"^9.1.0","@capacitor/preferences":"9.0.2"}}
+{"name":"changan-car-control-free","private":true,"version":"2.3.0","dependencies":{"@capacitor/android":"^9.1.0","@capacitor/cli":"^9.1.0","@capacitor/core":"^9.1.0","@capacitor/ios":"^9.1.0","@capacitor/preferences":"9.0.2"}}
