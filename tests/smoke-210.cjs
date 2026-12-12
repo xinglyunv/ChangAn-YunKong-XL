@@ -81,7 +81,7 @@ function tabOrder(doc) {
   check('photograph 在 api/changan.js 白名单', API_SRC.includes("'photograph'"));
   check('photograph 在 changan-direct.js 白名单', DIRECT_SRC.includes("'photograph'"));
   check('photograph 在 CMD_LABEL', F209_SRC.includes("photograph: '车外拍照'"));
-  check('版本号 VERSION 2.2.0', APP_SRC.includes("VERSION = '2.2.0'"));
+  check('版本号 VERSION 2.3.0', APP_SRC.includes("VERSION = '2.3.0'"));
   check('styles.css 已删 .ctl-tab', CSS_SRC.indexOf('.ctl-tab') === -1, '仍有 .ctl-tab');
   check('styles.css 导航栏已降透明度', CSS_SRC.includes('--bar: rgba(22, 24, 31, .5)'));
 
@@ -98,9 +98,9 @@ function tabOrder(doc) {
   check('手机号没有浮动标签', !doc.querySelector('.field.fl label'));
   check('功能页已建', !!doc.querySelector('[data-pane="features"]'));
   check('功能页四张预览卡', ['featAc', 'featPano', 'featOprec', 'featRaw'].every((id) => !!doc.getElementById(id)));
-  check('功能页六个入口行', doc.querySelectorAll('.feat-row').length === 6, 'rows=' + doc.querySelectorAll('.feat-row').length);
-  check('功能页入口含控车/位置/行程/轨迹/消息/设置',
-    ['control', 'location', 'trips', 'track', 'msgs', 'settings'].every((p) => !!doc.querySelector('[data-pane="features"] .feat-row')));
+  check('功能页八个入口行', doc.querySelectorAll('.feat-row').length === 8, 'rows=' + doc.querySelectorAll('.feat-row').length);
+  check('功能页入口含控车/位置/行程/轨迹/消息/加油/保养/设置',
+    ['control', 'location', 'trips', 'track', 'msgs', 'fuel', 'maintenance', 'settings'].every((p) => !!doc.querySelector('[data-pane="features"] .feat-row')));
   check('骨架屏样式已注入', !!Array.from(doc.querySelectorAll('style')).find((s) => s.textContent.indexOf('@keyframes sksw') !== -1));
   check('关于里有 Lordicon 署名', !!doc.getElementById('lordCredit'));
 
@@ -117,7 +117,7 @@ function tabOrder(doc) {
   doc.getElementById('loginForm').dispatchEvent(new t.window.Event('submit', { bubbles: true, cancelable: true }));
   await sleep(1200);
   check('单框输 6 位登录进首页', !doc.getElementById('app').classList.contains('hidden'), 'app hidden=' + doc.getElementById('app').classList.contains('hidden'));
-  check('关于显示 2.2.0', doc.getElementById('latestVer').textContent === 'v2.2.0', doc.getElementById('latestVer').textContent);
+  check('关于显示 2.3.0', doc.getElementById('latestVer').textContent === 'v2.3.0', doc.getElementById('latestVer').textContent);
 
   // 首页：duo 只剩两格、快捷空调列表布局
   const duoIds = Array.from(doc.querySelector('.nb-duo').children).map((e) => e.id).join(',');

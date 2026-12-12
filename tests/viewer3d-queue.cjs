@@ -1,7 +1,8 @@
 /* viewer3d 回归：Node 跑真实 public/viewer3d.js，jsdom 提供 DOM，
    THREE 全部桩掉（GLTFLoader.load 由测试手动完成/失败，控制加载时序）。
-   覆盖：默认模型 C236、加载中换型排队（不丢请求）、未知车型回 C236、
-   加载失败不换模型、轮胎只在 driving && speed>0 时转。
+   覆盖：按需加载（启动不预载、setModel 才加载当前车一个、自有服务器
+   地址）、加载中换型排队（不丢请求）、未知车型回 C236、已加载模型
+   缓存复用、加载失败不换模型、轮胎只在 driving && speed>0 时转。
    运行：node tests/viewer3d-queue.cjs（需 tests/node_modules/jsdom）。 */
 'use strict';
 const fs = require('fs');
@@ -111,34 +112,43 @@ async function main() {
     fillStyle: '',
   });
   window.eval(fs.readFileSync(path.join(APP, 'public/viewer3d.js'), 'utf8'));
-  await sleep(50);
+  await sleep(150);
   if (!window.Changan3D) throw new Error('Changan3D 未挂载，viewer3d 启动失败');
 
-  // ① 默认先加载 C236（pixeldrain 文件 VHaMFwUS）
-  check('默认加载 C236', loads.length === 1 && loads[0].url.indexOf('VHaMFwUS') !== -1);
+  // ① 按需加载：启动不预载任何车模（Three 也不初始化），等当前车下发
+  check('启动不预载车模', loads.length === 0);
 
-  // ② 加载中换型不丢请求：先叫 c236（同键）再叫 c211，都只排队、不新开加载
-  window.Changan3D.setModel('c236');
+  // ② 未知车型回默认 C236，走自有服务器地址
+  window.Changan3D.setModel('zzz');
+  await sleep(150);
+  check('未知车型回默认 C236（自有服务器）', loads.length === 1 && loads[0].url === 'https://wwd.yxmama.com/models/C236.glb');
+
+  // ③ 加载中换型不丢请求：再叫 c211 只排队、不新开加载
   window.Changan3D.setModel('c211');
   check('加载中换型只排队、不重复加载', loads.length === 1);
 
-  // ③ 第一次加载完成 → 排队的 c211 立刻开始加载
+  // ④ 第一次加载完成 → 排队的 c211 立刻开始加载
   loads[0].onLoad({ scene: fakeScene(), animations: [] });
   await sleep(50);
-  check('排队的换型在加载完成后执行', loads.length === 2 && loads[1].url.indexOf('UZFEM8YG') !== -1);
+  check('排队的换型在加载完成后执行', loads.length === 2 && loads[1].url === 'https://wwd.yxmama.com/models/C211.glb');
 
-  // ④ c211 加载完成；再叫 c211 不重复加载
+  // ⑤ c211 加载完成；再叫 c211 不重复加载，换回 c236 走缓存不重复下载/解析
   const scene2 = fakeScene();
   loads[1].onLoad({ scene: scene2, animations: [] });
   await sleep(50);
   window.Changan3D.setModel('c211');
   check('已是当前车型时不重复加载', loads.length === 2);
+  window.Changan3D.setModel('c236');
+  await sleep(50);
+  check('换回已加载车型走缓存', loads.length === 2);
+  window.Changan3D.setModel('c211');
+  await sleep(50);
+  check('缓存切回 c211 也不重新加载', loads.length === 2);
 
-  // ⑤ 未知车型回默认 C236，不加载不存在的模型
-  window.Changan3D.setModel('zzz');
-  check('未知车型回默认 C236', loads.length === 3 && loads[2].url.indexOf('VHaMFwUS') !== -1);
-
-  // ⑥ 加载失败只显示失败提示，不悄悄换模型
+  // ⑥ 新车型加载失败只显示失败提示，不悄悄换模型
+  window.Changan3D.setModel('c281');
+  await sleep(50);
+  check('换新车型才新加载', loads.length === 3 && loads[2].url === 'https://wwd.yxmama.com/models/C281.glb');
   loads[2].onError(new Error('net down'));
   await sleep(50);
   check('加载失败显示失败提示', !window.document.getElementById('stageFallback').classList.contains('hidden'));

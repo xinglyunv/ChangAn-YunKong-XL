@@ -77,9 +77,9 @@ UPDATE_BASE_URL = "https://wwd.yxmama.com/app-update"
 # 传上去时码云返回 404，加载器回退本地文件，不会卡住。
 MANIFEST_CDN_BASE = "https://gitee.com/xinglyunx/ChangAn-YunKong-XL"
 UPDATE_LOADER_URL = "https://wwd.yxmama.com/update-loader.js?v=1"
-UPDATE_FILES = ["viewer3d.js", "tokenvault.js", "app.js", "features209.js", "changan-direct.js", "userlog.js", "index.html", "styles.css"]
+UPDATE_FILES = ["viewer3d.js", "tokenvault.js", "app.js", "features209.js", "changan-direct.js", "userlog.js", "fuel-maintenance.js", "index.html", "styles.css"]
 # BUNDLED key -> 文件名（update-loader.js 里 k 字段的映射）
-UPDATE_KEY_FILE = {"viewer3d": "viewer3d.js", "tokenvault": "tokenvault.js", "app": "app.js", "features209": "features209.js", "direct": "changan-direct.js", "userlog": "userlog.js", "html": "index.html", "css": "styles.css"}
+UPDATE_KEY_FILE = {"viewer3d": "viewer3d.js", "tokenvault": "tokenvault.js", "app": "app.js", "features209": "features209.js", "direct": "changan-direct.js", "userlog": "userlog.js", "fuel": "fuel-maintenance.js", "html": "index.html", "css": "styles.css"}
 SSH_KEY = "/home/hatch/.ssh/id_changan_server"
 SSH_OPTS = "-o UserKnownHostsFile=/home/hatch/.ssh/known_hosts"
 SERVER = "root@203.160.55.207"

@@ -1,7 +1,10 @@
 /* 3D 车模查看器 — Three.js 实时渲染，加载长安官方车模包里的真车 GLB。
    模型按车型匹配（seriesCode → GLB），没绑定时用默认轿车 C236（三代逸动）。
-   模型加载：App（Capacitor 原生）优先读本地打包的 models/*.glb，失败回落 pixeldrain 直链；
-   浏览器 H5 直接走 pixeldrain 直链（部署包塞不下几 MB 的模型）。
+   模型加载：App（Capacitor 原生）优先读本地打包的 models/*.glb，失败回落自有服务器
+   wwd.yxmama.com/models/；浏览器 H5 直接走自有服务器。按需加载：启动不预载任何
+   车模，app.js 按当前车（或手动选择）调 setModel 才加载那一个；Three.js 三件套
+   也不在壳里同步加载，本文件空闲时动态加载，首页先出、不等车模。已加载过的
+   模型缓存解析结果，换回去不重复下载/解析。
    灯光按原版做法：_LOn 网格平时隐藏，亮灯时显示；车漆统一换银色。
    相机不自动转：原版 OrbitControls 没有闲置自动旋转；之前闲置 4 秒后相机
    自己转圈，车模一直处在随机角度（侧面/背面），看着像位置异常卡到一边，
@@ -9,7 +12,8 @@
    取景目标点：原版看向 (0,0,0)；车模原点在地面、车体中心约 0.74，目标点
    抬高会把整车往画面下方压，看着卡在下面，所以目标点与原版一致取 (0,0,0)。
    对外接口：window.Changan3D.setCarState({...}) / .reset() / .setModel(key) / .topView()。
-   Three.js + MeshoptDecoder + GLTFLoader 走 CDN（r147 UMD），加载失败显示 fallback。 */
+   Three.js + MeshoptDecoder + GLTFLoader 走包内 vendor/（r147 UMD），失败回落码云，
+   再失败显示 fallback。 */
 (function () {
   'use strict';
   var canvas = document.getElementById('vehicle3d');
@@ -32,40 +36,102 @@
   function showFallback() { if (fallback) fallback.classList.remove('hidden'); }
   function hideFallback() { if (fallback) fallback.classList.add('hidden'); }
 
-  if (typeof THREE === 'undefined' || typeof THREE.GLTFLoader === 'undefined') { showFallback(); return; }
-  if (typeof MeshoptDecoder === 'undefined') { showFallback(); return; }
-
-  /* ---------- 车型 → 模型 URL（长安官方车模包，真车 GLB） ---------- */
-  var PD = 'https://pixeldrain.com/api/file/';
-  var MODEL_URLS = {
-    c211: PD + 'UZFEM8YG',
-    c236: PD + 'VHaMFwUS',
-    c281: PD + 'aXq35Er8',
-    c281_p: PD + 'dnBa3n8k',
-    c589: PD + 'AaWTiW4f',
-    c589_p: PD + 'jmXZXuoA',
-    cd569: PD + 'qymSC93d',
-    s202: PD + 'c3zgwnFT',
-    s203: PD + 'zyRwWKcv',
-    s203_p: PD + 'XB2wY2BP',
-    s311: PD + 'D33SvF4C',
-    s311_p: PD + 'q4i212Qf',
-    s311mca: PD + 'LJw9ZyjK'
-  };
-  var DEFAULT_MODEL = 'c236';
-  /* App 内本地模型文件名（public/models/，打包进 App）；H5 不用本地路径 */
+  /* ---------- 车型 → 模型文件（长安官方车模包，真车 GLB，13 个全打包本地） ---------- */
   var MODEL_FILES = {
     c211: 'C211.glb', c236: 'C236.glb', c281: 'C281.glb', c281_p: 'C281_P.glb',
     c589: 'C589.glb', c589_p: 'C589_P.glb', cd569: 'CD569.glb', s202: 'S202.glb',
     s203: 'S203.glb', s203_p: 'S203_P.glb', s311: 'S311.glb', s311_p: 'S311_P.glb',
     s311mca: 'S311MCA.glb'
   };
+  var DEFAULT_MODEL = 'c236';
+  var MODEL_BASE = 'https://wwd.yxmama.com/models/'; // H5 与 App 本地失败回落都走自有服务器
   function isNativeApp() { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }
   function modelUrlFor(key) {
     if (isNativeApp() && MODEL_FILES[key]) return 'models/' + MODEL_FILES[key];
-    return MODEL_URLS[key];
+    return MODEL_BASE + MODEL_FILES[key];
+  }
+  function canonKey(key) {
+    var k = (key || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    // 两边都去掉 _ 再比：c281_p 这类带下划线的码，归一化后是 c281p，直接查表永远
+    // 对不上（1.0.7 的潜 bug：四个 _P 插混车型永远选不到，只能默认 c236）
+    var keys = Object.keys(MODEL_FILES);
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].replace(/[^a-z0-9]/g, '') === k) return keys[i];
+    }
+    return DEFAULT_MODEL;
   }
 
+  /* ---------- 懒初始化：先挂桩接口，Three.js 空闲时才加载 ---------- */
+  var impl = null;            // initViewer 跑完后填入真实现
+  var initStarted = false;
+  var desiredModel = null;    // 当前要显示的车型（手动选择优先，其次 app.js 按当前车下发）
+  var pendingTop = false;
+  try {
+    var manual = localStorage.getItem('changan_car_model');
+    if (manual && manual !== 'auto' && MODEL_FILES[manual]) desiredModel = manual;
+  } catch (e) {}
+
+  function mergeState(st) {
+    if (!st) return;
+    ['engineOn', 'drl', 'lowBeam', 'highBeam', 'hazard', 'driving'].forEach(function (k) {
+      if (st[k] !== undefined) carState[k] = !!st[k];
+    });
+    if (st.speedKmh !== undefined) carState.speedKmh = +st.speedKmh || 0;
+    if (st.tirePressures && Array.isArray(st.tirePressures)) tirePressures = st.tirePressures;
+    if (st.body) bodyState = st.body;
+  }
+  window.Changan3D = {
+    setCarState: function (st) { mergeState(st); if (impl) impl.setCarState(st); },
+    setModel: function (key) {
+      desiredModel = canonKey(key);
+      if (impl) impl.setModel(desiredModel);
+      else ensureInit();
+    },
+    setVisible: function (on) {
+      show3d = !!on;
+      if (impl) impl.setVisible(on);
+      else if (show3d && desiredModel) ensureInit();
+    },
+    reset: function () {
+      mergeState({ engineOn: false, drl: false, lowBeam: false, highBeam: false, hazard: false, driving: false, speedKmh: 0 });
+      if (impl) impl.reset();
+    },
+    topView: function () { if (impl) impl.topView(); else { pendingTop = true; ensureInit(); } },
+    _testCamera: function () { return impl ? impl._testCamera() : { x: 0, y: 0, z: 0 }; },
+    _testTarget: function () { return impl ? impl._testTarget() : { x: 0, y: 0, z: 0 }; }
+  };
+
+  function ensureInit() {
+    if (impl || initStarted || !show3d) return;
+    initStarted = true;
+    // 首页先出：空闲时再拉 Three.js 三件套（约 700KB），不阻塞首屏与控车
+    var go = function () { loadVendor(function (ok) {
+      if (!ok) { initStarted = false; showFallback(); return; }
+      try { initViewer(); } catch (e) { initStarted = false; showFallback(); }
+    }); };
+    if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 2000 });
+    else setTimeout(go, 50);
+  }
+  function loadVendor(done) {
+    if (typeof THREE !== 'undefined' && THREE.GLTFLoader && typeof MeshoptDecoder !== 'undefined') { done(true); return; }
+    var files = ['three.min.js', 'meshopt_decoder.js', 'GLTFLoader.js'];
+    var bases = ['vendor/', 'https://gitee.com/xinglyunx/ChangAn-YunKong-XL/releases/download/update/'];
+    (function nextBase(bi) {
+      if (bi >= bases.length) { done(false); return; }
+      (function nextFile(fi) {
+        if (fi >= files.length) { done(typeof THREE !== 'undefined' && !!THREE.GLTFLoader); return; }
+        var sc = document.createElement('script');
+        var settled = false;
+        var timer = setTimeout(function () { if (!settled) { settled = true; nextBase(bi + 1); } }, 8000);
+        sc.onload = function () { if (settled) return; settled = true; clearTimeout(timer); nextFile(fi + 1); };
+        sc.onerror = function () { if (settled) return; settled = true; clearTimeout(timer); nextBase(bi + 1); };
+        sc.src = bases[bi] + files[fi];
+        document.head.appendChild(sc);
+      })(0);
+    })(0);
+  }
+
+  function initViewer() {
   /* ---------- 渲染器 / 场景 ---------- */
   var renderer;
   try {
@@ -156,13 +222,31 @@
     'Light_BL_LOn_LuggageDoor'
   ];
 
+  var modelCache = {}; // key -> 已解析 gltf，换回去直接复用，不重复下载/解析
   function loadModel(key, url) {
     // 正在加载时不丢请求：记下最新要换的车型，等这次加载结束再换
     if (loadingModel) { pendingModelKey = key; return; }
+    if (modelCache[key]) { hideFallback(); applyModel(key, modelCache[key]); drainPending(); return; }
     loadingModel = true;
     hideFallback();
     loader.load(url, function (gltf) {
       loadingModel = false;
+      modelCache[key] = gltf;
+      applyModel(key, gltf);
+      drainPending();
+    }, undefined, function (err) {
+      loadingModel = false;
+      // App 内本地模型加载失败时回落自有服务器直链（只重试一次）
+      if (url && url.indexOf('models/') === 0 && MODEL_FILES[key]) {
+        loadModel(key, MODEL_BASE + MODEL_FILES[key]);
+        return;
+      }
+      // 加载失败只显示失败提示，不悄悄换成别的车型
+      showFallback();
+      drainPending();
+    });
+  }
+  function applyModel(key, gltf) {
       if (model) { scene.remove(model); model = null; }
       model = gltf.scene;
       // 模型原点在地面（轮胎底部 y=0），直接放地面上
@@ -228,18 +312,6 @@
       applyLights();
       applyBodyState();
       resize();
-      drainPending();
-    }, undefined, function (err) {
-      loadingModel = false;
-      // App 内本地模型加载失败时回落 pixeldrain 直链（只重试一次）
-      if (url && url.indexOf('models/') === 0 && MODEL_URLS[key]) {
-        loadModel(key, MODEL_URLS[key]);
-        return;
-      }
-      // 加载失败只显示失败提示，不悄悄换成别的车型
-      showFallback();
-      drainPending();
-    });
   }
   function drainPending() {
     if (pendingModelKey && pendingModelKey !== currentModelKey) {
@@ -270,15 +342,8 @@
   beamHigh = makeBeam(4.2, .9);
 
   function setModel(key) {
-    var k = (key || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    // 两边都去掉 _ 再比：c281_p 这类带下划线的码，归一化后是 c281p，直接查表永远
-    // 对不上（1.0.7 的潜 bug：四个 _P 插混车型永远选不到，只能默认 c236）
-    var canon = null;
-    var keys = Object.keys(MODEL_URLS);
-    for (var i = 0; i < keys.length; i++) {
-      if (keys[i].replace(/[^a-z0-9]/g, '') === k) { canon = keys[i]; break; }
-    }
-    k = canon || DEFAULT_MODEL;
+    var k = canonKey(key);
+    desiredModel = k;
     if (!show3d) { pendingModelKey = k; return; } // 关着不加载，只记下要换的车型
     if (k === currentModelKey && model) return;
     loadModel(k, modelUrlFor(k));
@@ -466,14 +531,14 @@
     if (s.body) { bodyState = s.body; applyBodyState(); }
     applyLights();
   }
-  window.Changan3D = {
+  impl = {
     setCarState: setCarState,
     setModel: setModel,
     setVisible: function (on) {
       show3d = !!on;
       if (!show3d) return;
-      if (!model && !loadingModel) {
-        var k = pendingModelKey || currentModelKey || DEFAULT_MODEL;
+      if (!model && !loadingModel && (pendingModelKey || desiredModel)) {
+        var k = pendingModelKey || desiredModel;
         pendingModelKey = null;
         loadModel(k, modelUrlFor(k));
       } else resize();
@@ -530,7 +595,13 @@
   requestAnimationFrame(loop);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) resize(); });
 
-  // 默认先加载 C236（三代逸动）；绑定车辆后 app.js 按 series 码精确匹配调 setModel，匹配不到仍是 C236
-  // 3D 开关关着时不加载，等 setVisible(true) 再按当时要换的车型加载
-  if (show3d) loadModel(DEFAULT_MODEL, modelUrlFor(DEFAULT_MODEL));
+  // 只加载当前车那一个：手动选择优先，其次 app.js 按当前车 series 码调 setModel 下发的；
+  // 还没下发就不加载任何车模（不再默认预载 C236 再换，避免下两个 GLB）。
+  // 3D 开关关着时不加载，等 setVisible(true) 再按当时要换的车型加载。
+  if (show3d && desiredModel) setModel(desiredModel);
+  if (pendingTop) { pendingTop = false; enterTopView(); }
+  }
+
+  // 手动选过车模：启动空闲后直接初始化并加载那一个；自动识别等 app.js 下发当前车
+  if (show3d && desiredModel) ensureInit();
 })();

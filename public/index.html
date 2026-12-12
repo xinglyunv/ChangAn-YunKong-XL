@@ -152,6 +152,20 @@
       </div>
     </div>
 
+    <!-- 保养提醒条：有临近/到期才显示（fuel-maintenance.js 后台查，没有不占位） -->
+    <div class="fm-alert hidden" id="fmMaintAlert" data-goto="maintenance" tabindex="0"></div>
+    <!-- 加油记录 / 保养提醒入口（首页可见，不埋深） -->
+    <div class="fm-entry">
+      <div class="fm-entry-card" data-goto="fuel" tabindex="0">
+        <div class="fm-entry-ico"><svg viewBox="0 0 24 24"><path d="M5 21V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v15"/><path d="M3 21h14"/><path d="M15 10l3 2.5V19a2 2 0 0 0 4 0v-7.5L19 8"/><rect x="8" y="7" width="4" height="4" rx="1"/></svg></div>
+        <div class="fm-entry-txt"><b>加油记录</b><span>油耗 · 成本</span></div><span class="fm-go">›</span>
+      </div>
+      <div class="fm-entry-card" data-goto="maintenance" tabindex="0">
+        <div class="fm-entry-ico"><svg viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 1 5.6-3.6l-3 3 1.4 2.4 3.4-.6a4 4 0 0 1-5.2 3.4L8 19.6a2 2 0 0 1-2.8-2.8l8.5-8.5a4 4 0 0 1 .8-1.8z"/></svg></div>
+        <div class="fm-entry-txt"><b>保养提醒</b><span>到期提醒 · 打卡</span></div><span class="fm-go">›</span>
+      </div>
+    </div>
+
     <!-- 编辑模式：添加已隐藏的功能 -->
     <div class="add-bar hidden" id="addBar">
       <div class="add-hd">添加功能</div>
@@ -243,6 +257,22 @@
         <button class="seat" id="defRear">后挡除雾<span>关</span></button>
       </div>
     </div>
+  </section>
+
+  <!-- ===== 加油记录（fuel-maintenance.js 渲染） ===== -->
+  <section class="pane hidden" data-pane="fuel">
+    <div class="page-title">加油记录</div>
+    <div class="page-sub">记一笔加油，油耗与养车成本自动算</div>
+    <div id="fmFuelRoot"><p class="muted">未获取</p></div>
+    <button class="btn ghost" data-goto="status">返回首页</button>
+  </section>
+
+  <!-- ===== 保养提醒（fuel-maintenance.js 渲染） ===== -->
+  <section class="pane hidden" data-pane="maintenance">
+    <div class="page-title">保养提醒</div>
+    <div class="page-sub">按里程和时间提醒，保养完打卡即可</div>
+    <div id="fmMaintRoot"><p class="muted">未获取</p></div>
+    <button class="btn ghost" data-goto="status">返回首页</button>
   </section>
 
   <!-- ===== 我的 ===== -->
@@ -415,9 +445,8 @@
 <!-- 远程停用遮罩（B8）：管理后台版本行 halted=1 时由 app.js 显示，盖住全部页面不再能用 -->
 <div class="halt hidden" id="haltPage"><div class="halt-card"><div class="halt-t">当前版本已被停用</div><div class="halt-d" id="haltMsg">当前版本已被停用，请联系管理员</div></div></div>
 
-<script src="vendor/three.min.js" onerror="var b=&quot;https://gitee.com/xinglyunx/ChangAn-YunKong-XL/releases/download/update/&quot;;document.write(&quot;<script src=&quot;+b+&quot;three.min.js><\/script><script src=&quot;+b+&quot;meshopt_decoder.js><\/script><script src=&quot;+b+&quot;GLTFLoader.js><\/script>&quot;)"></script>
-<script src="vendor/meshopt_decoder.js"></script>
-<script src="vendor/GLTFLoader.js"></script>
+<!-- Three.js 三件套不在壳里同步加载：viewer3d.js 空闲时按需动态加载，首页先出 -->
 <script src="update-loader.js"></script>
+<script src="fuel-maintenance.js"></script>
 </body>
 </html>

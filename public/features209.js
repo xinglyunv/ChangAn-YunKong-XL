@@ -1592,6 +1592,8 @@
       ['trips', '行程', '最近行程列表', '<path d="M4 18.5c3-6 5-2 8-7s5-1 8-6"/><circle cx="4" cy="18.5" r="1.8"/><circle cx="20" cy="5.5" r="1.8"/>'],
       ['track', '轨迹', '行驶轨迹', '<path d="M3 17c4-8 6 2 9-4s6-1 9-6"/><circle cx="3" cy="17" r="1.5"/><circle cx="21" cy="7" r="1.5"/>'],
       ['msgs', '消息中心', '公告与站内信', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'],
+      ['fuel', '加油记录', '油耗 · 养车成本', '<path d="M5 21V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v15"/><path d="M3 21h14"/><path d="M15 10l3 2.5V19a2 2 0 0 0 4 0v-7.5L19 8"/>'],
+      ['maintenance', '保养提醒', '到期提醒 · 打卡', '<path d="M14.5 6.5a4 4 0 0 1 5.6-3.6l-3 3 1.4 2.4 3.4-.6a4 4 0 0 1-5.2 3.4L8 19.6a2 2 0 0 1-2.8-2.8l8.5-8.5a4 4 0 0 1 .8-1.8z"/>'],
       ['settings', '设置', '主题 · 车模 · 首页布局', '<circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>']
     ];
     rows.forEach(function (r) {
@@ -1940,7 +1942,7 @@
   function morphLoad() {
     if (morphLib) return Promise.resolve(morphLib);
     if (morphFailed) return Promise.resolve(null);
-    return import('https://cdn.jsdelivr.net/npm/morphicons@2.0.2/dist/dom.js').then(function (m) {
+    return import('https://wwd.yxmama.com/lib/morphicons/dom.js').then(function (m) {
       morphLib = m; return m;
     }).catch(function () { morphFailed = true; return null; });
   }
@@ -1990,7 +1992,7 @@
     lordLoaded = true;
     var s = document.createElement('script');
     s.type = 'module';
-    s.src = 'https://cdn.jsdelivr.net/npm/@lordicon/element@3';
+    s.src = 'https://wwd.yxmama.com/lib/lordicon-element.js';
     s.onload = function () { cb(true); };
     s.onerror = function () { cb(false); };
     document.head.appendChild(s);

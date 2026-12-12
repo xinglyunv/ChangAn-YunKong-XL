@@ -8,7 +8,7 @@
   var L=localStorage,M=Math,ST=String,JS=JSON.stringify,TO=setTimeout,DN=Date.now;
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
-  var VERSION = '2.2.0';
+  var VERSION = '2.3.0';
   // 长安接口原生已直连（window.ChanganDirect）；直连失败走自己服务器代理
   // wwa.yxmama.com/admin/api/changan（2026-12-12 从 Vercel 迁入管理后台，
   // 彻底不用 Vercel）。H5 同样走该代理，不再依赖同源 /api。
@@ -101,6 +101,7 @@
     try { m = LG('changan_car_model'); } catch (e) {}
     if (m && m !== 'auto' && CAR_MODEL_KEYS.indexOf(m) !== -1) { window.Changan3D.setModel(m); return; }
     var car = cC();
+    if (!car) return; // 还没读到当前车就不加载任何车模，等车辆列表回来再按当前车加载一个
     var key = carModelKeyOf(car) || 'c236';
     window.Changan3D.setModel(key);
   }
@@ -221,6 +222,20 @@
   // 2.0.9 功能模块（features209.js，走 https://wwd.yxmama.com 外链）挂载点：
   // 取 window.CA209 上的某项，不存在时返回 undefined，App 保持旧行为，不报错。
   function HK(n) { var f = window.CA209; return f ? f[n] : undefined; }
+  // 加油/保养（fuel-maintenance.js）最小钩子：切到相关页才懒加载，不进冷启动
+  // 关键路径；热更新缓存壳会剥掉 index 里的 script 标签，这里兜底补载。
+  var fmLoading = false;
+  function fmHook(name) {
+    if (name !== 'fuel' && name !== 'maintenance' && name !== 'status') return;
+    if (window.CAFM) { window.CAFM.onPane(name); return; }
+    if (fmLoading) return;
+    fmLoading = true;
+    var s = document.createElement('script');
+    s.src = 'fuel-maintenance.js';
+    s.onload = function () { fmLoading = false; if (window.CAFM) window.CAFM.onPane(name); };
+    s.onerror = function () { fmLoading = false; };
+    document.head.appendChild(s);
+  }
 
   /* ---------- 同源 API ---------- */
   // 直连超时兜底（2.1.1）：原生 CapacitorHttp 在真机上可能永远不返回，await 会卡死界面
@@ -758,6 +773,7 @@
     if (name === 'mine') renderMine();
     // 2.0.9：新页（pano/oprec/rawdata/model/datacheck/acdiag/dash）进出时通知 features209.js 拉数据/渲染。
     var hp = HK('onPane'); if (hp) hp(name);
+    fmHook(name);
   }
   function setLoggedIn(on) {
     hide($('gatePage'));
@@ -2313,6 +2329,7 @@
     } catch (e) {}
   }
   // 2.0.9 桥：features209.js 经此调 App 内部（state / 调接口 / 切页 / 车型识别 / 刷新车况 / 空调开关）。
+  try { if (window.__caUpdateReady) window.__caUpdateReady(); } catch (e) {} // 热更新健康握手：app.js 跑到这里算新版启动成功
   window.CA = { st: S, call: cc, pane: sP, key: carModelKeyOf, rf: rS, rs: renderStatus, ta: toggleAir, ap: askPinP, v: VERSION, _testMarkOpRpm: markOpRpm };
   /* ---------- 启动 ---------- */
   function enterCachedApp() {

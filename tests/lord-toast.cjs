@@ -76,7 +76,7 @@ function lordScript(doc) {
   let t = showToast(a.document, '操作成功');
   await sleep(150);
   const sc = lordScript(a.document);
-  check('成功 toast 注入 lordicon 脚本', !!sc && sc.src.indexOf('cdn.jsdelivr.net/npm/@lordicon/element@3') !== -1, sc ? sc.src : '无脚本');
+  check('成功 toast 注入 lordicon 脚本', !!sc && sc.src.indexOf('wwd.yxmama.com/lib/lordicon-element.js') !== -1, sc ? sc.src : '无脚本');
   check('脚本 onload 前无 lord-icon', !t.querySelector('lord-icon'));
   sc.onload();
   await sleep(150);
