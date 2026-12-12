@@ -186,12 +186,18 @@
     if (f && f.token) { saveTokens(f.token, f.refreshToken); return true; }
     return 'offline';
   }
-  async function ensureFresh() {
-    if (!S.token || !S.refreshToken || !nearExp()) return;
+  async function ensureFresh(force) {
+    if (!S.token || !S.refreshToken || (!force && !nearExp())) return false;
+    var before = S.token;
     try {
       if (window.ChanganDirect) { await window.ChanganDirect('refresh', {}); syncS(); }
       else await refreshTokensH5();
     } catch (e) {}
+    return !!S.token && S.token !== before;
+  }
+  async function recoverDeadVault() {
+    if (window.CATV) window.CATV.disable();
+    return ensureFresh(true);
   }
   // H5 刷新单飞：并发调用共享同一次刷新，不让旧 refresh_token 被重复消费。
   // 主动刷新只做在原生模块（changan-direct.js，不在 H5 包体内）；H5 靠
@@ -241,7 +247,7 @@
     // d 为空或 d.net（直连网络层失败：超时/断网）时改走下面代理重试。
     // 原生调用后先同步内存态：原生刷新直接写了 localStorage，S 里还是旧 RT，
     // 代理再拿旧 RT 去刷会被长安拒绝。
-    if (window.ChanganDirect) { var C = window.ChanganDirect; var d = await C(action, extra); syncS(); if (d && !d.net) { applyNewTokens(d); if (!opts._retried && !d.ok && (d.relogin || (d.raw && (d.raw.code === 2 || d.raw.code === '2')) || /过期|失效|expired|invalid/i.test(d.message || ''))) { var fv = await freshVault(); if (fv === true) return cc(action, extra, { _retried: true }); if (fv === 'dead' || (!fv && d.relogin)) sessionExpired(); } else if (d.relogin) sessionExpired(); return d; } }
+    if (window.ChanganDirect) { var C = window.ChanganDirect; var d = await C(action, extra); syncS(); if (d && !d.net) { applyNewTokens(d); if (!opts._retried && !d.ok && (d.relogin || (d.raw && (d.raw.code === 2 || d.raw.code === '2')) || /过期|失效|expired|invalid/i.test(d.message || ''))) { var fv = await freshVault(); if (fv === true) return cc(action, extra, { _retried: true }); if (fv === 'dead' && await recoverDeadVault()) return cc(action, extra, { _retried: true }); if (fv === 'dead' || (!fv && d.relogin)) sessionExpired(); } else if (d.relogin) sessionExpired(); return d; } }
     var body = Object.assign({ action: action }, extra || {});
     if (S.token) body.token = S.token;
     if (S.refreshToken && action !== 'sendCode' && action !== 'login') body.refreshToken = S.refreshToken;
@@ -254,7 +260,7 @@
     if (action === 'refresh' && res.ok && res.token) saveTokens(res.token, res.refreshToken);
     if (!res.ok && /网络请求失败|Network|timeout|fetch failed/i.test(res.message || '')) res.net = true;
     if (!res.ok && !opts._retried && S.refreshToken && !/请重新登录/.test(res.message || '') && /过期|失效|token|invalid|expired|登录/i.test(res.message || '')) {
-      var fv = await freshVault(); if (fv === true) return cc(action, extra, { _retried: true }); if (fv === 'dead') sessionExpired(); else if (!fv && await refreshTokensH5()) return cc(action, extra, { _retried: true });
+      var fv = await freshVault(); if (fv === true) return cc(action, extra, { _retried: true }); if (fv === 'dead' && await recoverDeadVault()) return cc(action, extra, { _retried: true }); if (fv === 'dead') sessionExpired(); else if (!fv && await refreshTokensH5()) return cc(action, extra, { _retried: true });
     }
     // 刷新也救不回来的过期才清 token 回登录页；但要先排除一种假死：原生可能刚刷出
     // 新凭证（本地已有新 RT），那是代理拿旧 RT 被拒，不是真死——用新凭证重试一次。
@@ -338,7 +344,9 @@
     if (t && name !== 'GetToken') h.Token = t;
     var j;
     try {
-      var r = await fetch(FN_BASE + '/Api?AppId=' + FN_APPID, { method: 'POST', headers: h, body: JS(b) });
+      var opts = { method: 'POST', headers: h, body: JS(b) };
+      if (window.AbortSignal && AbortSignal.timeout) opts.signal = AbortSignal.timeout(5e3);
+      var r = await fetch(FN_BASE + '/Api?AppId=' + FN_APPID, opts);
       j = await r.json();
     } catch (e) { return { ok: false, net: true, code: 0, msg: NETERR }; }
     if (fnOk(j, st)) {
@@ -796,7 +804,7 @@
     } catch (e) { toast(e.message || '登录失败'); }
     finally { btn.disabled = false; tc(btn, '登录并绑定车辆'); }
   }
-  function wipeLogin() { var P = prefs(); ['changan_token', 'changan_refresh', 'changan_phone', LS.exp].forEach(function (k) { LR(k); try { if (P && P.remove) P.remove({ key: k }).catch(function () {}); } catch (e) {} }); }
+  function wipeLogin() { var P = prefs(); ['changan_token', 'changan_refresh', 'changan_phone', 'changan_cars_cache', LS.exp].forEach(function (k) { LR(k); try { if (P && P.remove) P.remove({ key: k }).catch(function () {}); } catch (e) {} }); }
   function logout() {
     if (window.CATV) window.CATV.disable();
     fnBye();
@@ -830,20 +838,62 @@
     if (!c) return NB;
     return c.carName || c.seriesName || c.seriesCode || c.name || c.model || '我的车辆';
   }
-  async function loadCars() {
+  /* 启动车辆缓存：只存进界面必需的最小字段（不存车牌/VIN）。网络慢时先用
+     上次成功加载的车辆进首页，loadCars 回来再以接口结果覆盖。 */
+  function cacheCars() {
+    try {
+      LW('changan_cars_cache', JS({
+        carId: S.carId || '',
+        cars: S.cars.map(function (c) {
+          return {
+            carId: c.carId,
+            carName: c.carName || '',
+            seriesName: c.seriesName || '',
+            seriesCode: carModelKeyOf(c) || c.seriesCode || '',
+            name: c.name || '',
+            model: c.model || ''
+          };
+        })
+      }));
+    } catch (e) {}
+  }
+  function restoreCachedCars() {
+    if (S.cars.length) return;
+    try {
+      var c = JSON.parse(LG('changan_cars_cache') || 'null');
+      if (!c || !Array.isArray(c.cars)) return;
+      S.cars = c.cars.filter(function (x) { return x && x.carId; });
+      if (S.cars.length) S.carId = S.cars.some(function (x) { return ST(x.carId) === ST(c.carId); }) ? c.carId : S.cars[0].carId;
+    } catch (e) {}
+  }
+  var carsLoading = null, carsFailKind = '';
+  function loadCars() {
+    if (carsLoading) return carsLoading;
+    var p = loadCars0();
+    carsLoading = p;
+    var clear = function () { if (carsLoading === p) carsLoading = null; };
+    p.then(clear, clear);
+    return p;
+  }
+  async function loadCars0() {
     try {
       var res = await cc('cars', {});
       if (!res.ok) {
-        if (res.net) return netWait();
-        if (!S.token) return endSplash();
-        toast(res.message || '车辆列表读取失败'); splashFail(); return;
+        if (res.net) { carsFailKind = 'net'; netWait(); return false; }
+        if (!S.token) { carsFailKind = 'auth'; endSplash(); return false; }
+        carsFailKind = res.relogin || /过期|失效|expired|invalid|重新登录/i.test(res.message || '') ? 'auth' : 'other';
+        toast(res.message || '车辆列表读取失败'); splashFail(); return false;
       }
+      carsFailKind = '';
+      netDown = false;
       S.cars = Array.isArray(res.cars) ? res.cars : [];
       setLoggedIn(true);
       if (!S.carId || !cC()) S.carId = S.cars[0] ? S.cars[0].carId : '';
+      cacheCars();
       renderMine();
       applyCarModel();
       reportLogin();
+      endSplash();
       if (!S.cars.length) {
         sT('carName', NB);
         S.locked = null; rHA();
@@ -851,23 +901,31 @@
         renderStatus(null);
         toast('账号下未绑定车辆');
       }
-      // 长安登录成功后，后台自动查卡密：通过进首页，没通过跳卡密验证页
+      // 长安登录成功后，后台自动查卡密：通过进首页，没通过跳卡密验证页。
+      // 车况刷新也放后台，慢请求不能再把已进界面的用户挡在加载遮罩后。
       var ok = await checkFnGate();
-      if (ok) { sP('status'); await rS(true); loadLocation(false); loadTrips(); }
+      if (ok) { sP('status'); rS(true); loadLocation(false); loadTrips(); }
       else showGate();
-      endSplash();
-    } catch (e) { if (S.token) netWait(); else endSplash(); }
+      return true;
+    } catch (e) {
+      if (S.token) { carsFailKind = 'net'; netWait(); }
+      else { carsFailKind = 'auth'; endSplash(); }
+      return false;
+    }
   }
-  /* ---------- 启动网络不可用：保留登录态、显示重试文案、后台 5 秒重试，不回登录页 ---------- */
+  /* ---------- 启动网络不可用：保留登录态、后台 5 秒重试，不回登录页 ---------- */
   var netDown = false, netTimer = null;
   function netWait() {
     if (!S.token) return;
     netDown = true;
-    var b = $(BO), t = '网络不可用，正在重试';
-    if (b) { var s = b.querySelector('span'); if (s) tc(s, t); }
+    var t = '网络不可用，正在重试';
+    if (splash) {
+      var b = $(BO);
+      if (b) { var s = b.querySelector('span'); if (s) tc(s, t); }
+    }
     toast(t);
-    if (netTimer || !splash) return;
-    netTimer = TO(function () { netTimer = null; if (splash && S.token) loadCars(); }, 5e3);
+    if (netTimer) return;
+    netTimer = TO(function () { netTimer = null; if (S.token) loadCars(); }, 5e3);
   }
   function renderMine() {
     sT('minePhone', S.phone ? S.phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2') : '未登录');
@@ -2023,7 +2081,7 @@
 
   /* ---------- 回前台刷新：切后台超 5 分钟回来静默刷车况+定位；PIN/确认弹层打开时不刷 ---------- */
   var hidAt=0;
-  async function backFg(){if(hidAt&&DN()-hidAt>3e5){hidAt=0;if(S.token&&S.carId&&!QS('.modal:not(.hidden)')){var fv=await freshVault();if(fv==='dead'){if(window.CATV)window.CATV.disable();fv=false;}if(!fv)await ensureFresh();rS(false);loadLocation(false);}}}
+  async function backFg(){if(hidAt&&DN()-hidAt>3e5){hidAt=0;if(S.token&&S.carId&&!QS('.modal:not(.hidden)')){var fv=await freshVault();if(fv==='dead'){if(window.CATV)window.CATV.disable();fv=false;await ensureFresh(true);}else if(!fv)await ensureFresh();rS(false);loadLocation(false);}}}
   ae(document, 'visibilitychange',function(){if(document.hidden)hidAt=DN();else backFg()});
   ae(window, 'pageshow',backFg);
   /* ---------- 绑定 ---------- */
@@ -2193,8 +2251,11 @@
 
   /* ---------- 启动屏：复用 busy 遮罩（全屏+旋转圆环），登录页默认隐藏，只在 JS 判定后出现 ---------- */
   var splash = 1;
-  function endSplash() { splash = 0; hide($(BO)); }
-  function splashFail() { var b = $(BO); show(b); tc(b, '重试'); b.onclick = function () { location.reload(); }; }
+  function endSplash() { if (!splash) return; splash = 0; hide($(BO)); }
+  function splashFail() {
+    if (!splash) return;
+    var b = $(BO); show(b); tc(b, '重试'); b.onclick = function () { location.reload(); };
+  }
   /* ---------- 启动页：logo 缩放淡入、标题淡入；倒计时跳过、点任意处跳过；底部广告位 ----------
      时长与开关走管理后台 /admin/api/splash（默认开、3 秒）；拉取失败用默认，不阻塞启动。
      倒计时在拉取到配置（或 600ms 超时）后开始；点广告只跳链接，不跳过启动页。 */
@@ -2254,6 +2315,33 @@
   // 2.0.9 桥：features209.js 经此调 App 内部（state / 调接口 / 切页 / 车型识别 / 刷新车况 / 空调开关）。
   window.CA = { st: S, call: cc, pane: sP, key: carModelKeyOf, rf: rS, rs: renderStatus, ta: toggleAir, ap: askPinP, v: VERSION, _testMarkOpRpm: markOpRpm };
   /* ---------- 启动 ---------- */
+  function enterCachedApp() {
+    if (!splash) return;
+    syncS();
+    if (!S.token) { setLoggedIn(false); endSplash(); return; }
+    if (carsFailKind === 'other') return;
+    restoreCachedCars();
+    setLoggedIn(true);
+    renderMine();
+    applyCarModel();
+    sT('carName', carNameOf(cC()));
+    endSplash();
+  }
+  async function bootFresh(carsP) {
+    try {
+      var fv = await freshVault();
+      var renewed = fv === true;
+      if (fv === 'dead') {
+        if (window.CATV) window.CATV.disable();
+        renewed = await ensureFresh(true);
+      } else if (!fv) {
+        renewed = await ensureFresh();
+      }
+      if (!renewed || !S.token) return;
+      var ok = await carsP;
+      if (!ok && carsFailKind === 'auth' && S.token) loadCars();
+    } catch (e) {}
+  }
   async function init() {
     bind();
     spBoot();
@@ -2264,9 +2352,16 @@
     applyWallpaper();
     rA();
     fnInit();
+    // 启动硬上限：无论保活、车辆还是配置请求多慢，7 秒必撤加载遮罩。
+    // 已登录先用缓存车辆进界面，loadCars 在后台继续并刷新真实数据。
+    TO(enterCachedApp, 7e3);
     await restorePrefs();
-    if (S.token) { var fv = await freshVault(); if (fv === 'dead') { if (window.CATV) window.CATV.disable(); fv = false; } if (!fv) await ensureFresh(); loadCars(); if (window.CATV) window.CATV.maybePrompt(); } else { setLoggedIn(false); endSplash(); }
-    TO(function () { if (!splash) return; if (S.token) { if (netDown) netWait(); } else { endSplash(); setLoggedIn(false); } }, 9e3);
+    if (S.token) {
+      restoreCachedCars();
+      var carsP = loadCars();
+      bootFresh(carsP);
+      if (window.CATV) window.CATV.maybePrompt();
+    } else { setLoggedIn(false); endSplash(); }
   }
   if (document.readyState === 'loading') ae(document, 'DOMContentLoaded', init);
   else init();

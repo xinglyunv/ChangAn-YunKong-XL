@@ -99,10 +99,10 @@
     } catch (e) {}
   })();
 
-  function post(path, body) {
+  function post(path, body, timeoutMs) {
     var ctrl = null, timer = null;
     try {
-      if (window.AbortController) { ctrl = new AbortController(); timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 8000); }
+      if (window.AbortController) { ctrl = new AbortController(); timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, timeoutMs || 4000); }
     } catch (e) {}
     var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
     if (ctrl) opts.signal = ctrl.signal;
@@ -151,7 +151,9 @@
     // 否则服务器拿旧 RT 刷新，旧 RT 可能已被新登录作废。
     if (on()) {
       var cur = lsGet(K_RT) || '';
-      if (cur && cur !== lsGet(K_UP)) await doUpload();
+      // 上传只给 2 秒且失败不拦取 token：服务器慢时先用现有凭证取，
+      // 上传结果不作为 fetchToken 的前置条件。
+      if (cur && cur !== lsGet(K_UP)) await doUpload().catch(function () { return false; });
     }
     var r = await fetchToken();
     if (r.token) { log('vault 取 token ok'); return r; }
@@ -183,9 +185,9 @@
       var at = lsGet(K_TOK);
       if (at) body.accessToken = at;
       if (exp > 0) body.expiresIn = exp;
-      var r = await post('upload', body);
+      var r = await post('upload', body, 2000);
       var ok = !!(r && r.ok);
-      if (ok) { try { localStorage.setItem(K_UP, rt); prefsSet(K_UP, rt); } catch (e) {} }
+      if (ok && lsGet(K_RT) === rt) { try { localStorage.setItem(K_UP, rt); prefsSet(K_UP, rt); } catch (e) {} }
       log(ok ? 'vault 上传 ok' : 'vault 上传 fail');
       return ok;
     } catch (e) { return false; }
@@ -227,13 +229,21 @@
     } catch (e) { return { ok: false, reason: 'offline' }; }
   }
 
-  async function disable() {
+  var disableP = null;
+  function disable() {
+    if (disableP) return disableP;
+    if (!on()) return Promise.resolve({ ok: true });
     // 开关先清掉再删服务器凭证：调用方（启动 dead 回落）紧接着就要走本地刷新，
     // 等 /delete 往返回来才清开关会把本地刷新也挡住。
     lsSet(K_ON, '0');
-    try { await remove(); } catch (e) {}
-    log('vault 关闭');
-    return { ok: true };
+    var p = remove().catch(function () {}).then(function () {
+      log('vault 关闭');
+      return { ok: true };
+    });
+    disableP = p;
+    var clear = function () { if (disableP === p) disableP = null; };
+    p.then(clear, clear);
+    return p;
   }
 
   function toast(m) {

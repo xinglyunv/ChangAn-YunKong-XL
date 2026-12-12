@@ -527,9 +527,10 @@
   var panoLoading = false;
   // 图片 URL 只记协议+host 进诊断日志，绝不记完整 URL/query（可能含 token）。
   function panoHost(url) { try { var u = new URL(url); return u.protocol + '//' + u.host; } catch (e) { return ''; } }
-  // 图片裂图兜底：隐藏裂图、显示“照片加载失败”、失败记入诊断日志（只记 host）。
-  function panoErr(img, url) {
-    ulog('pano', '图片加载失败 ' + panoHost(url));
+  // 图片裂图兜底：先换另一类地址（缩略图↔原图）重试一次，再失败才隐藏裂图、显示“照片加载失败”。
+  // 失败日志记字段名+协议+host，绝不记完整 URL/query。
+  function panoErr(img, url, key) {
+    ulog('pano', '图片加载失败 key=' + (key || '?') + ' ' + panoHost(url));
     img.style.display = 'none';
     var p = img.parentNode;
     if (p && !p.querySelector('.pano-fail')) {
@@ -538,7 +539,24 @@
       p.appendChild(s);
     }
   }
-  var PANO_KEYS = ['url', 'imageurl', 'fileurl', 'mediaurl', 'photourl', 'picurl', 'thumbnail', 'thumb', 'imgurl', 'downloadurl', 'previewurl'];
+  function panoImg(img, primary, primaryKey, fallback, fallbackKey) {
+    img.dataset.panoRetry = '';
+    img.onerror = function () {
+      if (fallback && fallback !== primary && !img.dataset.panoRetry) {
+        img.dataset.panoRetry = '1';
+        ulog('pano', '图片加载失败换地址重试 key=' + (primaryKey || '?') + ' ' + panoHost(primary) + ' -> key=' + (fallbackKey || '?') + ' ' + panoHost(fallback));
+        img.style.display = '';
+        img.src = fallback;
+        return;
+      }
+      panoErr(img, img.dataset.panoRetry ? fallback : primary, img.dataset.panoRetry ? fallbackKey : primaryKey);
+    };
+    img.src = primary;
+  }
+  // 一条记录 = 一张照片：缩略图字段供网格显示，原图字段供点开大图，两地址保留在同一条目。
+  var PANO_THUMB_KEYS = ['thumbnail', 'thumb', 'previewurl', 'thumburl', 'thumbnailurl', 'smallurl', 'preview'];
+  var PANO_FULL_KEYS = ['url', 'imageurl', 'fileurl', 'mediaurl', 'photourl', 'picurl', 'downloadurl', 'imgurl', 'bigurl', 'originalurl', 'largeurl'];
+  var PANO_DIR_LABEL = { F: '前', D: '左', R: '后', P: '右' };
   function parsePano(data) {
     var out = [], seen = {};
     function timeOf(o) {
@@ -547,24 +565,64 @@
       for (var i = 0; i < ks.length; i++) { var v = o[ks[i]]; if (v !== undefined && v !== null && v !== '') return v; }
       return '';
     }
+    function dirOf(o) {
+      var ks = ['dir', 'direction', 'camera', 'cameraType', 'position', 'side'];
+      for (var i = 0; i < ks.length; i++) {
+        var v = o[ks[i]];
+        if (typeof v !== 'string' || !v) continue;
+        var s = v.trim().toUpperCase();
+        if (PANO_DIR_LABEL[s]) return s;
+        if (/FRONT|FORWARD/.test(s)) return 'F';
+        if (/LEFT/.test(s)) return 'D';
+        if (/REAR|BACK/.test(s)) return 'R';
+        if (/RIGHT/.test(s)) return 'P';
+      }
+      var name = o.fileName || o.filename || o.name || '';
+      var m = typeof name === 'string' && name.match(/(?:^|[_\-\/])([FDRP])(?:[_\-.]|$)/i);
+      return m ? m[1].toUpperCase() : '';
+    }
     function walk(node, t) {
       if (!node) return;
       if (Array.isArray(node)) { for (var i = 0; i < node.length; i++) walk(node[i], t); return; }
       if (typeof node !== 'object') return;
       var tt = timeOf(node) || t;
       var keys = Object.keys(node);
+      var thumb = '', thumbKey = '', full = '', fullKey = '';
       for (var j = 0; j < keys.length; j++) {
-        var k = keys[j], v = node[k];
-        var kl = k.toLowerCase();
-        if (PANO_KEYS.indexOf(kl) !== -1 && typeof v === 'string' && v) {
-          if (v.indexOf('http') === 0) { if (!seen[v]) { seen[v] = 1; out.push({ url: v, time: tt }); } }
+        var k = keys[j], v = node[k], kl = k.toLowerCase();
+        var isThumb = PANO_THUMB_KEYS.indexOf(kl) !== -1, isFull = PANO_FULL_KEYS.indexOf(kl) !== -1;
+        if ((isThumb || isFull) && typeof v === 'string' && v) {
+          if (v.indexOf('http') === 0) {
+            if (isThumb && !thumb) { thumb = v; thumbKey = k; }
+            if (isFull && !full) { full = v; fullKey = k; }
+          }
           // 无 http 前缀的值先记日志再定补全规则，不猜域名、不拼 URL。
           else if (/\.(jpg|jpeg|png|webp)(\?|$)/i.test(v)) ulog('pano', '相对路径图片值未补全 key=' + k + ' len=' + v.length);
-        } else if (v && typeof v === 'object') walk(v, tt);
+        }
+      }
+      if (thumb || full) {
+        var url = full || thumb, th = thumb || full;
+        if (!seen[url] && !seen[th]) {
+          seen[url] = 1; seen[th] = 1;
+          out.push({ url: url, thumb: th, urlKey: fullKey || thumbKey, thumbKey: thumbKey || fullKey, time: tt, dir: dirOf(node) });
+        }
+      }
+      // 嵌套结构继续递归（包装层/分组层），同地址靠 seen 去重，不会把一条记录数两遍。
+      for (var n = 0; n < keys.length; n++) {
+        var nv = node[keys[n]];
+        if (nv && typeof nv === 'object') walk(nv, tt);
       }
     }
     walk(data, '');
-    out.sort(function (a, b) { var ta = parseTime(a.time), tb = parseTime(b.time); if (isNaN(ta)) ta = 0; if (isNaN(tb)) tb = 0; return tb - ta; });
+    var dirOrder = { F: 0, D: 1, R: 2, P: 3 };
+    out.sort(function (a, b) {
+      var ta = parseTime(a.time), tb = parseTime(b.time);
+      if (isNaN(ta)) ta = 0; if (isNaN(tb)) tb = 0;
+      if (tb !== ta) return tb - ta;
+      var da = dirOrder[a.dir] === undefined ? 9 : dirOrder[a.dir];
+      var db = dirOrder[b.dir] === undefined ? 9 : dirOrder[b.dir];
+      return da - db;
+    });
     return out;
   }
   async function loadPhotos(force) {
@@ -598,11 +656,12 @@
       if (!list.length) { grid.innerHTML = '<div class="pano-empty">没有读到照片。点「车外拍照」现拍一张，拍完这里就能看到。</div>'; }
       list.forEach(function (it) {
         var cell = document.createElement('div'); cell.className = 'pano-cell';
-        var img = document.createElement('img'); img.src = it.url; img.alt = '';
-        img.onerror = function () { panoErr(img, it.url); };
-        img.addEventListener('click', function () { openPanoLb(it.url); });
+        var img = document.createElement('img'); img.alt = '';
+        panoImg(img, it.thumb || it.url, it.thumbKey, it.url, it.urlKey);
+        img.addEventListener('click', function () { openPanoLb(it); });
         cell.appendChild(img);
-        if (it.time) { var sp = document.createElement('span'); sp.textContent = fmtTimeMs(parseTime(it.time)); cell.appendChild(sp); }
+        var label = (PANO_DIR_LABEL[it.dir] ? PANO_DIR_LABEL[it.dir] + ' · ' : '') + (it.time ? fmtTimeMs(parseTime(it.time)) : '');
+        if (label) { var sp = document.createElement('span'); sp.textContent = label; cell.appendChild(sp); }
         grid.appendChild(cell);
       });
     }
@@ -613,8 +672,8 @@
       home.innerHTML = '';
       if (!list.length) { home.innerHTML = '<div class="nb-pano-empty">暂无照片</div>'; }
       list.slice(0, 4).forEach(function (it) {
-        var img = document.createElement('img'); img.src = it.url; img.alt = '';
-        img.onerror = function () { panoErr(img, it.url); };
+        var img = document.createElement('img'); img.alt = '';
+        panoImg(img, it.thumb || it.url, it.thumbKey, it.url, it.urlKey);
         img.addEventListener('click', function () { CA.pane('pano'); });
         home.appendChild(img);
       });
@@ -624,10 +683,15 @@
     paintFeatPano();
     renderSheetPano();
   }
-  function openPanoLb(url) {
+  function openPanoLb(it) {
     var lb = $('panoLb'); if (!lb) return;
     var img = lb.querySelector('img');
-    if (img) { img.style.display = ''; img.onerror = function () { panoErr(img, url); }; img.src = url; }
+    var fail = lb.querySelector('.pano-fail'); if (fail) fail.remove();
+    if (img) {
+      img.style.display = '';
+      if (it && typeof it === 'object') panoImg(img, it.url, it.urlKey, it.thumb, it.thumbKey);
+      else panoImg(img, it, '', '', '');
+    }
     lb.classList.remove('hidden');
   }
 
@@ -1487,7 +1551,7 @@
     var list = panoCache || [];
     if (!list.length) { sub.textContent = '暂无照片'; if (th) th.style.display = 'none'; return; }
     sub.textContent = '共 ' + list.length + ' 张 · 最新 ' + fmtTimeMs(parseTime(list[0].time));
-    if (th) { th.style.display = ''; th.onerror = function () { panoErr(th, list[0].url); }; th.src = list[0].url; }
+    if (th) { th.style.display = ''; panoImg(th, list[0].thumb || list[0].url, list[0].thumbKey, list[0].url, list[0].urlKey); }
   }
   function paintFeatOprec() {
     var box = $('featOprecList'); if (!box) return;
@@ -1579,11 +1643,12 @@
     if (!list.length) { grid.innerHTML = '<div class="pano-empty">没有读到照片。点「车外拍照」现拍一张。</div>'; return; }
     list.forEach(function (it) {
       var cell = document.createElement('div'); cell.className = 'pano-cell';
-      var img = document.createElement('img'); img.src = it.url; img.alt = '';
-      img.onerror = function () { panoErr(img, it.url); };
-      img.addEventListener('click', function () { openPanoLb(it.url); });
+      var img = document.createElement('img'); img.alt = '';
+      panoImg(img, it.thumb || it.url, it.thumbKey, it.url, it.urlKey);
+      img.addEventListener('click', function () { openPanoLb(it); });
       cell.appendChild(img);
-      if (it.time) { var sp = document.createElement('span'); sp.textContent = fmtTimeMs(parseTime(it.time)); cell.appendChild(sp); }
+      var label = (PANO_DIR_LABEL[it.dir] ? PANO_DIR_LABEL[it.dir] + ' · ' : '') + (it.time ? fmtTimeMs(parseTime(it.time)) : '');
+      if (label) { var sp = document.createElement('span'); sp.textContent = label; cell.appendChild(sp); }
       grid.appendChild(cell);
     });
   }

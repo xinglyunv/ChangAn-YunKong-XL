@@ -130,6 +130,20 @@ function newEnv(statusData, panoQueue) {
   check('parsePano 相对路径不补全、不进列表', parsed.every((p) => p.url.indexOf('/rel/') === -1));
   check('parsePano 相对路径记日志', envA.logs.some((l) => l.indexOf('相对路径图片值未补全 key=url') !== -1), envA.logs.filter((l) => l.indexOf('相对路径') !== -1).join(' | '));
 
+  // 一条记录含 url+thumbnail 只解析出 1 张：网格用缩略图、大图用原图
+  const dual = tA.window.CA209._testParsePano([
+    { url: 'https://img.example.com/full1.jpg', thumbnail: 'https://img.example.com/thumb1.jpg', createTime: '2026-12-10 11:00:00', dir: 'P' },
+    { url: 'https://img.example.com/full2.jpg', thumbnail: 'https://img.example.com/thumb2.jpg', createTime: '2026-12-10 11:00:00', dir: 'F' },
+    { url: 'https://img.example.com/full3.jpg', previewurl: 'https://img.example.com/thumb3.jpg', createTime: '2026-12-10 11:00:00', direction: 'left' },
+    { url: 'https://img.example.com/full4.jpg', thumb: 'https://img.example.com/thumb4.jpg', createTime: '2026-12-10 11:00:00', fileName: 'car_R_1.jpg' },
+  ]);
+  check('一条记录含 url+thumbnail 只解析出 1 张（4 条记录=4 张）', dual.length === 4, 'len=' + dual.length);
+  check('同组按方向排序 前/左/后/右', dual.map((p) => p.dir).join('') === 'FDRP', dual.map((p) => p.dir).join(','));
+  check('条目保留双地址：url=原图 thumb=缩略图', dual[0].url === 'https://img.example.com/full2.jpg' && dual[0].thumb === 'https://img.example.com/thumb2.jpg', JSON.stringify(dual[0]));
+  check('条目记字段名 urlKey/thumbKey', dual[0].urlKey === 'url' && dual[0].thumbKey === 'thumbnail', JSON.stringify(dual[0]));
+  const nested = tA.window.CA209._testParsePano({ data: { list: [{ url: 'https://img.example.com/n.jpg', thumbnail: 'https://img.example.com/nt.jpg', extra: { url: 'https://img.example.com/n.jpg', thumbnail: 'https://img.example.com/nt.jpg' } }] } });
+  check('嵌套重复结构不数重', nested.length === 1, 'len=' + nested.length);
+
   // 首页常驻状态行（真实形态 mock：2+850→872 转速波动判运行中、driverDoorLock:1 未锁、天窗 2 全开、窗 0 已关、门无字段未获取）
   tA.window.CA.rs(Object.assign({}, envA.statusData, { enginespeed: 872, updatetime: new Date(Date.now() + 60000).toISOString().replace('T', ' ').slice(0, 19) }));
   await sleep(200);
@@ -176,7 +190,7 @@ function newEnv(statusData, panoQueue) {
   await sleep(100);
   check('图片加载失败隐藏裂图', imgB.style.display === 'none');
   check('图片加载失败显示提示文案', (docB.getElementById('panoGrid').textContent || '').indexOf('照片加载失败') !== -1);
-  check('图片失败日志只记 host 不记完整 URL', envB.logs.some((l) => l === 'pano:图片加载失败 https://img.example.com'), envB.logs.filter((l) => l.indexOf('图片加载失败') !== -1).join(' | '));
+  check('图片失败日志记字段名+host 不记完整 URL', envB.logs.some((l) => l === 'pano:图片加载失败 key=url https://img.example.com'), envB.logs.filter((l) => l.indexOf('图片加载失败') !== -1).join(' | '));
   check('图片失败日志不含图片路径', !envB.logs.some((l) => l.indexOf('/new.jpg') !== -1));
   tB.close();
 
@@ -208,6 +222,27 @@ function newEnv(statusData, panoQueue) {
   check('shootPhoto 超时不判失败：toast 已下发、稍后刷新查看', (docD.getElementById('toast').textContent || '') === '已下发、稍后刷新查看', docD.getElementById('toast').textContent);
   check('shootPhoto 超时日志记 verdict=超时未见新照片', envD.logs.some((l) => l.indexOf('photograph 轮询 verdict=超时未见新照片') !== -1), envD.logs.filter((l) => l.indexOf('轮询 verdict') !== -1).join(' | '));
   tD.close();
+
+  // 启动 E：双地址记录网格只出 1 张、用缩略图；裂图先换原图重试，再失败才提示
+  const envE = newEnv(undefined, [[{ url: 'https://img.example.com/full.jpg', thumbnail: 'https://img.example.com/thumb.jpg', createTime: '2026-12-10 12:00:00', dir: 'F' }]]);
+  const tE = await boot(envE);
+  const docE = tE.document;
+  await waitFor(() => !docE.getElementById('app').classList.contains('hidden'), 5000);
+  await waitFor(() => envE.logs.some((l) => l.indexOf('取图 ok') !== -1), 5000);
+  const gridE = docE.querySelectorAll('#panoGrid img');
+  check('双地址记录网格只出 1 张', gridE.length === 1, 'imgs=' + gridE.length);
+  check('网格用缩略图地址', gridE[0] && gridE[0].src === 'https://img.example.com/thumb.jpg', gridE[0] && gridE[0].src);
+  check('计数显示共 1 张', (docE.getElementById('panoTime').textContent || '').indexOf('共 1 张') !== -1, docE.getElementById('panoTime').textContent);
+  check('方向标签显示前', (docE.getElementById('panoGrid').textContent || '').indexOf('前') !== -1, docE.getElementById('panoGrid').textContent);
+  gridE[0].dispatchEvent(new tE.window.Event('error'));
+  await sleep(50);
+  check('缩略图裂图先换原图重试', gridE[0].src === 'https://img.example.com/full.jpg' && gridE[0].style.display !== 'none', gridE[0].src);
+  check('重试日志记两端字段名+host', envE.logs.some((l) => l === 'pano:图片加载失败换地址重试 key=thumbnail https://img.example.com -> key=url https://img.example.com'), envE.logs.filter((l) => l.indexOf('重试') !== -1).join(' | '));
+  gridE[0].dispatchEvent(new tE.window.Event('error'));
+  await sleep(50);
+  check('重试再失败才隐藏+提示', gridE[0].style.display === 'none' && (docE.getElementById('panoGrid').textContent || '').indexOf('照片加载失败') !== -1);
+  check('最终失败日志记原图字段名', envE.logs.some((l) => l === 'pano:图片加载失败 key=url https://img.example.com'), envE.logs.filter((l) => l.indexOf('图片加载失败') !== -1).join(' | '));
+  tE.close();
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n总计：${results.length - failed.length}/${results.length} 通过`);

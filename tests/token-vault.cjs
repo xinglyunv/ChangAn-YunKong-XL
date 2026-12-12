@@ -426,6 +426,16 @@ async function main() {
     dom.window.close();
   }
 
+  // V16 本地 RT 变过但上传失败：仍继续取 token，不被 upload 失败拦住
+  {
+    const env = bootUnit({ uploadFail: true });
+    seedUnit(env, { on: true, secret: '77'.repeat(32), refresh: 'RT-LOCAL-NEW' });
+    env.ls.setItem('changan_vault_uploaded_rt', 'RT-OLD');
+    const r = await env.catv.fresh();
+    check('V16 上传失败仍取 token', r.token === 'AT-VAULT' && vaultCalls(env.vault, 'upload').length === 1 && env.vault.state.tokenCalls === 1, JSON.stringify(r));
+    env.close();
+  }
+
   /* ---------- Part B ---------- */
   // I1 原生 code==2：vault 取新重试，本地零刷新
   {

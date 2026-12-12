@@ -259,7 +259,7 @@ async function main() {
     const appSrc = fs.readFileSync(path.join(APP, 'public', 'app.js'), 'utf8');
     check('D0 app.js 原生调用后同步内存态', /await C\(action, extra\); syncS\(\)/.test(appSrc), 'missing syncS after native call');
     check('D0 app.js 判死刑前排除原生刚刷出的新凭证', /S\.refreshToken !== body\.refreshToken/.test(appSrc), 'missing fresh-RT guard');
-    check('D0 app.js 启动先刷后调', /await ensureFresh\(\); loadCars\(\)/.test(appSrc), 'missing ensureFresh before loadCars');
+    check('D0 app.js 启动车辆与保活并行', /var carsP = loadCars\(\);\s*bootFresh\(carsP\);/.test(appSrc), 'missing parallel bootFresh/loadCars');
     check('D0 app.js 退出登录清 Preferences', /wipeLogin\(\) \{[^}]*P\.remove\(\{ key: k \}\)/.test(appSrc), 'missing prefs removal in wipeLogin');
     const dirSrc = DIRECT_SRC;
     check('D0 原生主动刷新带回新凭证', /pTk = tk; pRt = rt/.test(dirSrc), 'missing proactive token propagation');
