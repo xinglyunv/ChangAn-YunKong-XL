@@ -33,7 +33,7 @@ function makeFetch(env, hangStatus) {
     }
     if (u.indexOf('/admin/api/app-login') !== -1) return { ok: true, status: 200, json: async () => ({ ok: true }) };
     if (u.indexOf('/admin/api/splash') !== -1) return { ok: true, status: 200, json: async () => ({ enabled: true, duration: 3, ad: null }) };
-    if (u.indexOf('/admin/api/') !== -1) return { ok: true, status: 200, json: async () => ({}) };
+    if (u.indexOf('/admin/api/') !== -1 && u.indexOf('/api/changan') === -1) return { ok: true, status: 200, json: async () => ({}) };
     if (u.indexOf('/api/changan') !== -1) {
       const a = (body || {}).action;
       if (a === 'cars') return { ok: true, status: 200, json: async () => ({ ok: true, cars: [{ carId: 'c1', carName: '逸动', seriesCode: 'C236', seriesName: '', plateNo: '京A12345', vin: 'VIN1' }] }) };

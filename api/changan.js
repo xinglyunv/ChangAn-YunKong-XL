@@ -1,3 +1,5 @@
+// 已废弃（2026-12-12）：代理已迁入管理后台 app/admin/api/changan/route.ts，
+// 本文件保留备查，不再部署。
 // 免费版长安车控 — 长安官方接口代理（Vercel Serverless Function）
 // 作用：前端只调同源 /api/changan，不直连长安，避免 CORS；
 // 请求头、client_id 等由服务端补齐；不存用户数据、不存 token，

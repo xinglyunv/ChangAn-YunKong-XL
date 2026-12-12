@@ -26,7 +26,7 @@ function makeFetch(env) {
     env.calls.push({ url: u, body });
     if (u.indexOf('/admin/api/app-login') !== -1) return { ok: true, status: 200, json: async () => ({ ok: true }) };
     if (u.indexOf('/admin/api/splash') !== -1) return { ok: true, status: 200, json: async () => ({ enabled: false, duration: 1, ad: null }) };
-    if (u.indexOf('/admin/api/') !== -1) return { ok: true, status: 200, json: async () => ({}) };
+    if (u.indexOf('/admin/api/') !== -1 && u.indexOf('/api/changan') === -1) return { ok: true, status: 200, json: async () => ({}) };
     if (u.indexOf('/api/changan') !== -1) {
       if (mode === 'hangfetch') {
         // 模拟挂起的代理请求：按 AbortSignal 中断（真 fetch 被 AbortSignal.timeout 中断时同理）

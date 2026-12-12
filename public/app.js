@@ -1,4 +1,4 @@
-/* 长安远程 · 免费版 — 前端只调同源 /api/changan（长安）与飞鸟快验 /Api + 管理后台 /admin/api。
+/* 长安远程 · 免费版 — 长安直连官方接口，失败走管理后台 /admin/api/changan 代理；验证走飞鸟快验 /Api + 管理后台 /admin/api。
    不写任何密钥 / 盐；飞鸟 AppId（10001）与 Api 名 MD5 表按设计放在客户端（Api 名本就是公开的调用标识）。
    token 只存 localStorage，PIN 只存 sessionStorage。
    读接口随 body 带 refreshToken：长安返回 code==2 时代理自动刷新一次再重试，
@@ -9,10 +9,10 @@
   function QA(s){return document.querySelectorAll(s);}
   function QS(s){return document.querySelector(s);}
   var VERSION = '2.2.0';
-  // 原生跑在 capacitor://localhost：长安接口走线上 Vercel /api/changan，验证走飞鸟/管理后台绝对地址。
-  // 仍走线上 Vercel 地址；长安接口原生已直连（window.ChanganDirect），不再经 Vercel。
-  // 浏览器 H5 继续走同源相对路径（行为不变）。
-  var API_BASE = (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? 'https://changan-car-control-free.vercel.app' : '';
+  // 长安接口原生已直连（window.ChanganDirect）；直连失败走自己服务器代理
+  // wwa.yxmama.com/admin/api/changan（2026-12-12 从 Vercel 迁入管理后台，
+  // 彻底不用 Vercel）。H5 同样走该代理，不再依赖同源 /api。
+  var API_BASE = 'https://wwa.yxmama.com/admin';
   function apiUrl(p) { return API_BASE + p; }
   var LS = { token: 'changan_token', refresh: 'changan_refresh', phone: 'changan_phone', theme: 'changan_theme', wallpaper: 'changan_wallpaper', device: 'changan_device_id', air: 'changan_air_on', fntok: 'changan_fntoken', fnka: 'changan_fnka', layout: 'changan_home_layout', show3d: 'changan_show3d', exp: 'changan_token_exp' };
   var BO='busyOverlay',TM='thanksModal',TD='tripDate',OB='object',SG=sessionStorage,HD='hidden',AJ='application/json';

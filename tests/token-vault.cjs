@@ -195,7 +195,7 @@ async function bootApp(opts) {
     if (u.indexOf('/Api') !== -1) return { ok: true, status: 200, json: async () => ({ Time: 0, Status: 0, Msg: 'ok', Data: {} }) };
     if (u.indexOf('/admin/api/app-login') !== -1) return { ok: true, status: 200, json: async () => ({ ok: true }) };
     if (u.indexOf('/admin/api/splash') !== -1) return { ok: true, status: 200, json: async () => ({ enabled: true, duration: 3, ad: null }) };
-    if (u.indexOf('/admin/api/') !== -1) return { ok: true, status: 200, json: async () => ({}) };
+    if (u.indexOf('/admin/api/') !== -1 && u.indexOf('/api/changan') === -1) return { ok: true, status: 200, json: async () => ({}) };
     if (u.indexOf('/api/changan') !== -1) return env.proxy.proxy(body);
     throw new Error('unexpected fetch: ' + u);
   };

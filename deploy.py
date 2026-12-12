@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Deploy ~/workspace/changan-app to Vercel (production) via the connector.
+"""已废弃（2026-12-12）：长安远程彻底不用 Vercel，代理已迁入管理后台
+wwa.yxmama.com/admin/api/changan，H5 待迁自己服务器。本脚本保留备查，勿再运行。
+
+Deploy ~/workspace/changan-app to Vercel (production) via the connector.
 
 Usage: python3 deploy.py
 Prints the live URL on success. Requires the Vercel connector to be

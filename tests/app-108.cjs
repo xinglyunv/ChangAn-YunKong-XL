@@ -190,7 +190,7 @@ function makeFetch(env) {
     if (u.indexOf('/admin/api/splash') !== -1) {
       return { ok: true, status: 200, json: async () => env.splash };
     }
-    if (u.indexOf('/admin/api/') !== -1) {
+    if (u.indexOf('/admin/api/') !== -1 && u.indexOf('/api/changan') === -1) {
       return { ok: true, status: 200, json: async () => ({}) };
     }
     if (u.indexOf('/api/changan') !== -1) {
