@@ -270,10 +270,28 @@
      重新登录换新凭证 → 调用方重试原请求。并发多个请求同时撞校验时
      共用同一次弹窗。手机号未知时引导去官方 App 校验或重新登录。 */
   var verifyPromise = null;
+  // 发码/校验单独超时：cc0 直连 15 秒 + 代理 15 秒最坏要等半分钟，
+  // 弹窗里等不起。10 秒没回就先报错恢复按钮，底层请求回来也无害。
+  function verifyTimeout(p, msg) {
+    return Promise.race([p, new Promise(function (_, rej) {
+      TO(function () { rej(new Error(msg)); }, 10e3);
+    })]);
+  }
   function accountVerify() {
     if (verifyPromise) return verifyPromise;
     verifyPromise = new Promise(function (resolve) {
-      var done = function (v) { verifyPromise = null; hide(modal); resolve(v); };
+      // 全局加载遮罩（busyOverlay，z90）比弹窗（.modal，z80）层级高：
+      // 控车/空调挂着遮罩 await cc、cc 又 await 本弹窗时，遮罩盖住弹窗
+      // 点不了、遮罩等弹窗结果才撤——死锁（真机「一直加载无法验证」）。
+      // 开弹窗先撤遮罩、关弹窗恢复（原请求重试时转圈还在），弹窗层级
+      // 再抬到遮罩之上兜底并发请求重新挂遮罩。
+      var busyEl = $(BO), busyWas = busyEl && !busyEl.classList.contains(HD);
+      if (busyWas) hide(busyEl);
+      var done = function (v) {
+        verifyPromise = null; hide(modal);
+        if (busyWas) show(busyEl);
+        resolve(v);
+      };
       var modal = $('verifyModal');
       if (!modal) {
         modal = document.createElement('div');
@@ -288,6 +306,7 @@
           '<button class="cf-btn ok" id="verifyOk">校验并继续</button></div></div>';
         document.body.appendChild(modal);
       }
+      modal.style.zIndex = '110';
       var phone = S.phone || '';
       var hasPhone = /^1\d{10}$/.test(phone);
       var txt = $('verifyText'), field = $('verifyField'), inp = $('verifyInput'),
@@ -308,8 +327,8 @@
         if (cd > 0) return;
         sendBtn.disabled = true; tc(sendBtn, '发送中…'); tc(err, '');
         try {
-          var r = await cc0('sendCode', { phone: phone });
-          if (!r.ok) { tc(err, r.message || '发送失败，请稍后再试'); sendBtn.disabled = false; tc(sendBtn, '发送校验码'); return; }
+          var r = await verifyTimeout(cc0('sendCode', { phone: phone }), '发送失败，检查网络后重试');
+          if (!r.ok) { tc(err, /网络|timeout|fetch/i.test(r.message || '') ? '发送失败，检查网络后重试' : (r.message || '发送失败，请稍后再试')); sendBtn.disabled = false; tc(sendBtn, '发送校验码'); return; }
           cd = 60; tc(sendBtn, cd + 's 后重发');
           cdTimer = setInterval(function () {
             cd--;
@@ -326,8 +345,8 @@
         if (!/^\d{4,6}$/.test(code)) { tc(err, '请输入短信校验码'); return; }
         okBtn.disabled = true; tc(okBtn, '校验中…'); tc(err, '');
         try {
-          var r = await cc0('login', { phone: phone, code: code });
-          if (!r.ok || !r.token) { tc(err, r.message || '校验失败，请检查校验码'); return; }
+          var r = await verifyTimeout(cc0('login', { phone: phone, code: code }), '校验失败，检查网络后重试');
+          if (!r.ok || !r.token) { tc(err, /网络|timeout|fetch/i.test(r.message || '') ? '校验失败，检查网络后重试' : (r.message || '校验失败，请检查校验码')); return; }
           saveTokens(r.token, r.refreshToken);
           saveExp(r.expiresIn);
           if (window.CATV && window.CATV.maybePrompt) window.CATV.maybePrompt();

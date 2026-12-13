@@ -33,7 +33,12 @@ function makeFetch(env) {
         if (env.carsN === 1) return json({ ok: false, message: '存在账户安全，请输入校验码' });
         return json({ ok: true, cars: [{ carId: 'car1', name: '我的爱车', model: 'C236' }] });
       }
-      if (a === 'sendCode') return json({ ok: true, message: '' });
+      if (a === 'sendCode') {
+        env.sendN = (env.sendN || 0) + 1;
+        if (env.sendMode === 'hang') return new Promise(() => {});
+        if (env.sendMode === 'fail-first' && env.sendN === 1) return json({ ok: false, message: '网络请求失败' });
+        return json({ ok: true, message: '' });
+      }
       if (a === 'login') {
         if (body.code === '123456') return json({ ok: true, token: 'new-token', refreshToken: 'new-rt', expiresIn: 3600 });
         return json({ ok: false, message: '验证码错误' });
@@ -47,7 +52,7 @@ function makeFetch(env) {
 }
 
 (async function main() {
-  const env = { calls: [], actions: [], carsN: 0 };
+  const env = { calls: [], actions: [], carsN: 0, sendMode: 'fail-first' };
   const dom = new JSDOM(HTML_SRC, { url: 'http://localhost/', pretendToBeVisual: true, runScripts: 'outside-only' });
   const { window } = dom;
   const doc = window.document;
@@ -67,11 +72,20 @@ function makeFetch(env) {
   check('撞校验码后弹出校验框', modal && !modal.classList.contains('hidden'));
   check('文案是人话且带脱敏手机号', modal && /账户安全校验/.test(modal.textContent) && modal.textContent.indexOf('138****0000') !== -1, modal && modal.textContent.slice(0, 120));
   check('完整手机号不出现在弹窗里', modal && modal.textContent.indexOf('13800000000') === -1);
+  // 死锁回归：全局加载遮罩 z90 盖弹窗 z80 时点不了。弹窗打开期间遮罩必须撤、层级抬高。
+  check('弹窗打开时全局加载遮罩已撤', doc.getElementById('busyOverlay').classList.contains('hidden'));
+  check('弹窗层级高于加载遮罩', Number(modal.style.zIndex) > 90, modal.style.zIndex);
 
-  // 点发送校验码
+  // 点发送校验码：第一次网络失败 → 人话错误 + 按钮恢复可重试
   doc.getElementById('verifySendBtn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   await sleep(200);
   check('调了发码接口', env.actions.indexOf('sendCode') !== -1, env.actions.join(','));
+  check('发码失败显示人话错误', /发送失败，检查网络后重试/.test(doc.getElementById('verifyErr').textContent), doc.getElementById('verifyErr').textContent);
+  check('发码失败后发送按钮恢复可点', !doc.getElementById('verifySendBtn').disabled);
+  // 重试发送成功 → 倒计时
+  doc.getElementById('verifySendBtn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(200);
+  check('重试发码成功进倒计时', /s 后重发/.test(doc.getElementById('verifySendBtn').textContent), doc.getElementById('verifySendBtn').textContent);
 
   // 填错码 → 报错不关框
   const inp = doc.getElementById('verifyInput');
@@ -88,6 +102,31 @@ function makeFetch(env) {
   check('新凭证已保存', window.localStorage.getItem('changan_token') === 'new-token');
   check('原请求自动重试成功（cars 调了两次）', env.carsN === 2, 'carsN=' + env.carsN);
   check('重试后进主界面', !doc.getElementById('app').classList.contains('hidden'));
+
+  // 场景二：发码请求挂住永不返回 → 10 秒超时报错、按钮恢复、遮罩不挡弹窗
+  const env2 = { calls: [], actions: [], carsN: 0, sendMode: 'hang' };
+  const dom2 = new JSDOM(HTML_SRC, { url: 'http://localhost/', pretendToBeVisual: true, runScripts: 'outside-only' });
+  const w2 = dom2.window, d2 = w2.document;
+  if (typeof w2.AbortSignal.timeout !== 'function') {
+    w2.AbortSignal.timeout = (ms) => { const c = new w2.AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
+  }
+  w2.fetch = makeFetch(env2);
+  w2.open = () => null;
+  w2.Changan3D = { setModel: () => {}, setCarState: () => {}, setVisible: () => {}, reset: () => {} };
+  w2.localStorage.setItem('changan_token', 'old-token');
+  w2.localStorage.setItem('changan_refresh', 'old-rt');
+  w2.localStorage.setItem('changan_phone', '13800000000');
+  w2.eval(APP_SRC);
+  await sleep(600);
+  const modal2 = d2.getElementById('verifyModal');
+  check('超时场景弹窗弹出且遮罩已撤', modal2 && !modal2.classList.contains('hidden') && d2.getElementById('busyOverlay').classList.contains('hidden'));
+  d2.getElementById('verifySendBtn').dispatchEvent(new w2.MouseEvent('click', { bubbles: true }));
+  await sleep(300);
+  check('发码中按钮禁用防重复点', d2.getElementById('verifySendBtn').disabled);
+  await sleep(10200);
+  check('发码超时显示人话错误', /发送失败，检查网络后重试/.test(d2.getElementById('verifyErr').textContent), d2.getElementById('verifyErr').textContent);
+  check('发码超时后按钮恢复可重试', !d2.getElementById('verifySendBtn').disabled && /发送校验码/.test(d2.getElementById('verifySendBtn').textContent));
+  check('超时后弹窗仍在、遮罩未挡', !modal2.classList.contains('hidden') && d2.getElementById('busyOverlay').classList.contains('hidden'));
 
   const fails = results.filter((r) => !r.ok).length;
   console.log(fails ? `\n${fails} FAIL` : `\nALL PASS (${results.length})`);
