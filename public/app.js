@@ -245,8 +245,99 @@
   // 诊断日志：cc 是所有接口的出入口，包一层记调用与返回（动作名、耗时、成败、返回码）。
   async function cc(a, e, o) {
     var _t0 = DN(), U = window.CAULOG;
-    try { var r = await cc0(a, e, o); if (U) U.call(a, DN() - _t0, r); return r; }
-    catch (x) { if (U) U.call(a, DN() - _t0, x); throw x; }
+    try {
+      var r = await cc0(a, e, o); if (U) U.call(a, DN() - _t0, r);
+      // 长安风控校验（「存在账户安全，请输入校验码」）：不再只 toast 原文，
+      // 弹短信校验框走完重新登录后自动重试原请求一次。
+      if (r && !r.ok && needVerify(r.message) && a !== 'sendCode' && a !== 'login' && !(o && o._verified)) {
+        if (await accountVerify()) return cc(a, e, Object.assign({}, o, { _verified: true }));
+        return { ok: false, message: '已取消校验，这次操作没有执行' };
+      }
+      return r;
+    } catch (x) {
+      if (U) U.call(a, DN() - _t0, x);
+      if (needVerify(x && x.message) && a !== 'sendCode' && a !== 'login' && !(o && o._verified)) {
+        if (await accountVerify()) return cc(a, e, Object.assign({}, o, { _verified: true }));
+        throw new Error('已取消校验，这次操作没有执行');
+      }
+      throw x;
+    }
+  }
+  function needVerify(m) { return /校验码/.test(m || ''); }
+  /* 账户安全校验：长安官方接口风控要求输入校验码时触发。现有接口没有
+     「带校验码重试」的参数先例（控车 pinVerifyCode 是 PIN 换的内部码，
+     不是短信码），走已验证的短信登录流程：发码到登录手机号 → 输入 →
+     重新登录换新凭证 → 调用方重试原请求。并发多个请求同时撞校验时
+     共用同一次弹窗。手机号未知时引导去官方 App 校验或重新登录。 */
+  var verifyPromise = null;
+  function accountVerify() {
+    if (verifyPromise) return verifyPromise;
+    verifyPromise = new Promise(function (resolve) {
+      var done = function (v) { verifyPromise = null; hide(modal); resolve(v); };
+      var modal = $('verifyModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.className = 'modal hidden'; modal.id = 'verifyModal';
+        modal.innerHTML = '<div class="cf-card">' +
+          '<div class="cf-t">账户安全校验</div>' +
+          '<div class="cf-d" id="verifyText"></div>' +
+          '<div class="field" id="verifyField"><input id="verifyInput" type="number" inputmode="numeric" maxlength="6" placeholder="短信校验码" autocomplete="one-time-code">' +
+          '<button type="button" class="mini" id="verifySendBtn">发送校验码</button></div>' +
+          '<div class="cf-d" id="verifyErr" style="color:#ff8f8f"></div>' +
+          '<div class="cf-btns"><button class="cf-btn" id="verifyCancel">取消</button>' +
+          '<button class="cf-btn ok" id="verifyOk">校验并继续</button></div></div>';
+        document.body.appendChild(modal);
+      }
+      var phone = S.phone || '';
+      var hasPhone = /^1\d{10}$/.test(phone);
+      var txt = $('verifyText'), field = $('verifyField'), inp = $('verifyInput'),
+        sendBtn = $('verifySendBtn'), okBtn = $('verifyOk'), err = $('verifyErr');
+      tc(err, ''); inp.value = '';
+      if (hasPhone) {
+        tc(txt, '长安官方要求做一次账户安全校验。点「发送校验码」，把短信发到 ' +
+          phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2') + ' 的校验码填进来，校验通过后会自动继续刚才的操作。');
+        show(field); show(okBtn); tc(okBtn, '校验并继续');
+      } else {
+        tc(txt, '长安官方要求做一次账户安全校验，但本机没存登录手机号，没法发短信校验码。可以先去长安官方 App 里完成一次校验再回来，或者退出后重新登录。');
+        hide(field); tc(okBtn, '退出并重新登录');
+      }
+      show(modal);
+      var cd = 0, cdTimer = null;
+      sendBtn.disabled = false; tc(sendBtn, '发送校验码');
+      sendBtn.onclick = async function () {
+        if (cd > 0) return;
+        sendBtn.disabled = true; tc(sendBtn, '发送中…'); tc(err, '');
+        try {
+          var r = await cc0('sendCode', { phone: phone });
+          if (!r.ok) { tc(err, r.message || '发送失败，请稍后再试'); sendBtn.disabled = false; tc(sendBtn, '发送校验码'); return; }
+          cd = 60; tc(sendBtn, cd + 's 后重发');
+          cdTimer = setInterval(function () {
+            cd--;
+            if (cd <= 0) { clearInterval(cdTimer); sendBtn.disabled = false; tc(sendBtn, '发送校验码'); }
+            else tc(sendBtn, cd + 's 后重发');
+          }, 1000);
+          inp.focus();
+        } catch (e2) { tc(err, e2.message || '发送失败，请稍后再试'); sendBtn.disabled = false; tc(sendBtn, '发送校验码'); }
+      };
+      $('verifyCancel').onclick = function () { clearInterval(cdTimer); done(false); };
+      okBtn.onclick = async function () {
+        if (!hasPhone) { clearInterval(cdTimer); done(false); logout(); return; }
+        var code = inp.value.trim();
+        if (!/^\d{4,6}$/.test(code)) { tc(err, '请输入短信校验码'); return; }
+        okBtn.disabled = true; tc(okBtn, '校验中…'); tc(err, '');
+        try {
+          var r = await cc0('login', { phone: phone, code: code });
+          if (!r.ok || !r.token) { tc(err, r.message || '校验失败，请检查校验码'); return; }
+          saveTokens(r.token, r.refreshToken);
+          saveExp(r.expiresIn);
+          if (window.CATV && window.CATV.maybePrompt) window.CATV.maybePrompt();
+          toast('校验通过');
+          clearInterval(cdTimer); done(true);
+        } catch (e2) { tc(err, e2.message || '校验失败，请稍后再试'); }
+        finally { okBtn.disabled = false; tc(okBtn, '校验并继续'); }
+      };
+    });
+    return verifyPromise;
   }
   async function cc0(action, extra, opts) {
     opts = opts || {};
@@ -2008,7 +2099,7 @@
   function applyStageFx() {
     var stage = $('stage'); if (!stage) return;
     var y = window.scrollY || 0;
-    var ty = M.min(110, y * .5);
+    var ty = M.min(36, y * .16);
     var sc = (1 + pZ) * (1 - .06 * M.min(1, y / 220));
     stage.style.transform = 'translateY(' + ty + 'px) scale(' + sc + ')';
   }

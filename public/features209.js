@@ -73,7 +73,7 @@
   /* ---------- 注入样式：2.0.9 新增组件全部走这里，不动 styles.css ---------- */
   function buildCss() {
     var css = [
-      '.data-chip{font-size:11px;color:var(--t2);padding:5px 10px;border-radius:100px;background:var(--cd);border:1px solid var(--cb);cursor:pointer;white-space:nowrap;max-width:112px;overflow:hidden;text-overflow:ellipsis;flex:none}',
+      '.data-chip{font-size:11px;color:var(--t2);padding:5px 10px;border-radius:100px;background:var(--cd);border:1px solid var(--cb);cursor:pointer;white-space:nowrap;max-width:96px;overflow:hidden;text-overflow:ellipsis;flex:none}',
       '.nb-range{cursor:pointer}',
       '.nb-quick{margin-top:10px;background:var(--cd);border:1px solid var(--cb);border-radius:24px;padding:10px 14px;position:relative;backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 3px 12px rgba(0,0,0,.14)}',
       '.nb-q-row1{display:flex;align-items:center;justify-content:space-between;gap:10px}',
@@ -155,7 +155,7 @@
       '.lt .tab-cap{background:rgba(255,255,255,.6);border-color:rgba(0,0,0,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.75)}',
       '#tabbar button{position:relative;z-index:1}',
       '[data-pane="status"]{position:relative}',
-      '.nb-compact{font-size:12px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw;opacity:0;transition:opacity .2s ease;flex:none}',
+      '.nb-compact{font-size:12px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:20vw;opacity:0;transition:opacity .2s ease;flex:none}',
       '#fuelHero{transform-origin:top center;will-change:transform,opacity;position:relative}',
       '.sk-wrap{position:absolute;top:0;left:0;right:0;z-index:5;pointer-events:none;transition:opacity .3s ease}',
       '.sk{position:relative;overflow:hidden;background:var(--cd);border:1px solid var(--cb);border-radius:24px}',
@@ -1792,14 +1792,16 @@
 
   /* ---------- 首页收伞式吸顶标题 ---------- */
   var scrollTick = false, snapTimer = null, heroTransOff = false;
+  var scrollFxStarted = false, pullFxStarted = false;
   function stageFx(y, pZ) {
     var st = $('stage'); if (!st) return;
-    var ty = Math.min(110, y * 0.5);
+    var ty = Math.min(36, y * 0.16);
     var sc = (1 + (pZ || 0)) * (1 - 0.06 * Math.min(1, y / 220));
     st.style.transform = 'translateY(' + ty + 'px) scale(' + sc + ')';
   }
   function statusVisible() { var sp = document.querySelector('[data-pane="status"]'); return !sp || !sp.classList.contains('hidden'); }
   function scrollFx() {
+    if (scrollFxStarted) return; scrollFxStarted = true;
     var top = $('nbTop'), hero = $('fuelHero');
     if (!top || !hero) return;
     var FOLD = 220, SNAP_MIN = 40;
@@ -1808,8 +1810,8 @@
       if (!statusVisible()) return;
       var y = window.scrollY || 0;
       var p = Math.min(1, y / FOLD);
-      hero.style.transform = 'translateY(' + (-y * 0.35) + 'px) scale(' + (1 - 0.22 * p) + ')';
-      hero.style.opacity = String(1 - 0.85 * p);
+      hero.style.transform = 'translateY(' + (-y * 0.12) + 'px) scale(' + (1 - 0.1 * p) + ')';
+      hero.style.opacity = String(Math.max(0, 1 - 1.7 * p));
       var cpt = $('nbCompact');
       if (cpt) cpt.style.opacity = p > 0.92 ? '1' : '0';
       top.classList.toggle('scrolled', y > 24);
@@ -1836,6 +1838,7 @@
   /* ---------- 首页弹性下拉刷新 ---------- */
   var pulling = false;
   function pullFx() {
+    if (pullFxStarted) return; pullFxStarted = true;
     var pane = document.querySelector('[data-pane="status"]');
     var ind = $('pullInd'), ring = $('pullRing'), txt = $('pullTxt');
     if (!pane || !ind) return;
@@ -2096,6 +2099,8 @@
     safe(initLordToast);
     safe(injectAboutCredit);
     safe(initTabCap);
+    safe(scrollFx);
+    safe(pullFx);
   }
   init();
 })();
