@@ -327,6 +327,17 @@ async function main() {
     check('V9 开关开着上传成功', on === true && vaultCalls(env.vault, 'upload').length === 1, String(on));
     env.close();
   }
+  // V12 校验/重登换了新凭证但上传失败：fresh 绝不能取服务器旧凭证覆盖本地
+  {
+    const env = bootUnit({ uploadFail: true, tokenAt: 'AT-OLDCHAIN', tokenRT: 'RT-OLDCHAIN' });
+    seedUnit(env, { on: true, secret: '34'.repeat(32), token: 'AT-NEW', refresh: 'RT-NEW' });
+    env.ls.setItem('changan_vault_uploaded_rt', 'RT-OLDCHAIN');
+    const r = await env.catv.fresh();
+    check('V12 新凭证上传失败报 offline', r.offline === true, JSON.stringify(r));
+    check('V12 不调 /token 取旧凭证', env.vault.state.tokenCalls === 0, 'tokenCalls=' + env.vault.state.tokenCalls);
+    check('V12 本地新凭证原样保留', env.ls.getItem('changan_token') === 'AT-NEW' && env.ls.getItem('changan_refresh') === 'RT-NEW');
+    env.close();
+  }
   // V10 disable
   {
     const env = bootUnit({});
@@ -426,13 +437,14 @@ async function main() {
     dom.window.close();
   }
 
-  // V16 本地 RT 变过但上传失败：仍继续取 token，不被 upload 失败拦住
+  // V16 本地 RT 变过但上传失败：绝不取服务器旧凭证覆盖本地新凭证
+  //（2.3.5 改口径：旧行为取回旧链，校验后冷启动又撞校验）
   {
     const env = bootUnit({ uploadFail: true });
     seedUnit(env, { on: true, secret: '77'.repeat(32), refresh: 'RT-LOCAL-NEW' });
     env.ls.setItem('changan_vault_uploaded_rt', 'RT-OLD');
     const r = await env.catv.fresh();
-    check('V16 上传失败仍取 token', r.token === 'AT-VAULT' && vaultCalls(env.vault, 'upload').length === 1 && env.vault.state.tokenCalls === 1, JSON.stringify(r));
+    check('V16 上传失败不取旧 token、本地新 RT 保留', r.offline === true && env.vault.state.tokenCalls === 0 && env.ls.getItem('changan_refresh') === 'RT-LOCAL-NEW', JSON.stringify(r));
     env.close();
   }
 

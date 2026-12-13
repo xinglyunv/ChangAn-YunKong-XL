@@ -253,6 +253,11 @@
         if (await accountVerify()) return cc(a, e, Object.assign({}, o, { _verified: true }));
         return { ok: false, message: '已取消校验，这次操作没有执行' };
       }
+      // 校验完重试仍被长安要求校验：短信登录没解开账号风控，别再只
+      // toast 原文，明确告诉用户去官方 App 校验一次（2.3.5）。
+      if (r && !r.ok && needVerify(r.message) && o && o._verified) {
+        return { ok: false, message: '校验后长安仍要求校验，这次操作没有执行。先去官方长安汽车 App 登录完成一次校验，再回来重试' };
+      }
       return r;
     } catch (x) {
       if (U) U.call(a, DN() - _t0, x);
@@ -349,6 +354,11 @@
           if (!r.ok || !r.token) { tc(err, /网络|timeout|fetch/i.test(r.message || '') ? '校验失败，检查网络后重试' : (r.message || '校验失败，请检查校验码')); return; }
           saveTokens(r.token, r.refreshToken);
           saveExp(r.expiresIn);
+          // 保活开着时等新凭证传上服务器再重试原操作：不传上去，服务器
+          // 队列还刷旧凭证链，冷启动取回旧凭证又撞校验（2.3.5）。
+          if (window.CATV && window.CATV.on && window.CATV.on()) {
+            try { await window.CATV.uploadCurrent(); } catch (e3) {}
+          }
           if (window.CATV && window.CATV.maybePrompt) window.CATV.maybePrompt();
           toast('校验通过');
           clearInterval(cdTimer); done(true);

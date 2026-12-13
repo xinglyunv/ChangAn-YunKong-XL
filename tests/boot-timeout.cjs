@@ -20,7 +20,7 @@ function check(name, cond, extra) {
 async function main() {
   check('fnCall 带 5 秒超时', /AbortSignal\.timeout\(5e3\)/.test(APP_SRC));
   check('tokenvault post 默认 4 秒超时', /timeoutMs \|\| 4000/.test(TV_SRC));
-  check('tokenvault upload 2 秒超时', /post\('upload', body, 2000\)/.test(TV_SRC));
+  check('tokenvault upload 6 秒超时', /post\('upload', body, 6000\)/.test(TV_SRC));
 
   const calls = [];
   const dom = new JSDOM(HTML_SRC, { url: 'http://localhost/', pretendToBeVisual: true, runScripts: 'outside-only' });

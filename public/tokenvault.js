@@ -151,9 +151,14 @@
     // 否则服务器拿旧 RT 刷新，旧 RT 可能已被新登录作废。
     if (on()) {
       var cur = lsGet(K_RT) || '';
-      // 上传只给 2 秒且失败不拦取 token：服务器慢时先用现有凭证取，
-      // 上传结果不作为 fetchToken 的前置条件。
-      if (cur && cur !== lsGet(K_UP)) await doUpload().catch(function () { return false; });
+      // 本地 RT 是新的（校验/重登刚换的）但还没传上服务器时，上传失败
+      // 绝不能再去 fetchToken：服务器存的还是旧凭证链，取回来会把本地
+      // 新凭证覆盖回旧的，冷启动又撞校验、控车又发不出去（2.3.5 修）。
+      // 上传不成功就报 offline，本地新凭证原样保留，下次再传。
+      if (cur && cur !== lsGet(K_UP)) {
+        var up = await doUpload().catch(function () { return false; });
+        if (!up) { log('vault 新凭证上传失败，保留本地不取旧凭证'); return { offline: true }; }
+      }
     }
     var r = await fetchToken();
     if (r.token) { log('vault 取 token ok'); return r; }
@@ -185,7 +190,9 @@
       var at = lsGet(K_TOK);
       if (at) body.accessToken = at;
       if (exp > 0) body.expiresIn = exp;
-      var r = await post('upload', body, 2000);
+      // 6 秒：wwa 走 CDN 时 2 秒经常不够，上传超时误判会让服务器一直
+      // 存着旧凭证链。上传是凭证交接，值得多等。
+      var r = await post('upload', body, 6000);
       var ok = !!(r && r.ok);
       if (ok && lsGet(K_RT) === rt) { try { localStorage.setItem(K_UP, rt); prefsSet(K_UP, rt); } catch (e) {} }
       log(ok ? 'vault 上传 ok' : 'vault 上传 fail');
