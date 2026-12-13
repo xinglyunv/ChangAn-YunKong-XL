@@ -284,7 +284,7 @@ button { font-family: inherit; }
   background: rgba(6, 7, 10, .6); padding: 24px;
 }
 .cf-card {
-  width: 100%; max-width: 380px; background: var(--sheet); border: 1px solid var(--cb);
+  width: 100%; max-width: 380px; background: var(--sheet); color: var(--tx); border: 1px solid var(--cb);
   border-radius: 20px; padding: 20px; max-height: calc(100dvh - 48px); overflow-y: auto;
 }
 .cf-t { font-size: 16px; font-weight: 700; }
@@ -294,7 +294,7 @@ button { font-family: inherit; }
   flex: 1; height: 44px; border-radius: 12px; border: 1px solid var(--cb);
   background: var(--cd); color: var(--tx); font-size: 14px; cursor: pointer; position: relative; overflow: hidden;
 }
-.cf-btn.ok { background: linear-gradient(135deg, var(--ac), var(--a2)); border: 0; font-weight: 700; }
+.cf-btn.ok { background: linear-gradient(135deg, var(--ac), var(--a2)); border: 0; font-weight: 700; color: #fff; }
 .gate-input {
   width: 100%; margin-top: 12px; padding: 12px; border-radius: 12px;
   background: var(--cd); border: 1px solid var(--cb);
@@ -306,7 +306,7 @@ button { font-family: inherit; }
 .busy {
   position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 14px;
-  background: rgba(6, 7, 10, .55); color: var(--tx); font-size: 13px;
+  background: rgba(6, 7, 10, .55); color: #fff; font-size: 13px;
 }
 .ring { width: 34px; height: 34px; animation: ringspin 1s linear infinite; }
 .ring circle { fill: none; stroke-width: 3; }
@@ -328,7 +328,7 @@ button { font-family: inherit; }
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--sab) + 96px); transform: translate(-50%, 12px);
   background: rgba(28, 30, 36, .96); border: 1px solid rgba(255, 255, 255, .12);
-  color: var(--tx); font-size: 13px; padding: 11px 18px; border-radius: 100px;
+  color: #fff; font-size: 13px; padding: 11px 18px; border-radius: 100px;
   opacity: 0; pointer-events: none; transition: all .22s ease; z-index: 99; max-width: 84vw; text-align: center;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -430,7 +430,7 @@ button { font-family: inherit; }
 .rv { opacity: 0; transform: translateY(14px); filter: blur(2px); transition: opacity .5s ease, transform .5s ease, filter .5s ease; }
 .rv.in { opacity: 1; transform: none; filter: none; }
 /* 下拉刷新指示 */
-.pull { position: fixed; top: calc(var(--sat) + 8px); left: 50%; z-index: 60; display: flex; align-items: center; gap: 8px; background: rgba(28, 30, 36, .94); border: 1px solid rgba(255, 255, 255, .12); color: var(--tx); font-size: 12px; padding: 8px 14px 8px 8px; border-radius: 999px; pointer-events: none; transform: translate(-50%, -70px); transition: transform .18s ease; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.pull { position: fixed; top: calc(var(--sat) + 8px); left: 50%; z-index: 60; display: flex; align-items: center; gap: 8px; background: rgba(28, 30, 36, .94); border: 1px solid rgba(255, 255, 255, .12); color: #fff; font-size: 12px; padding: 8px 14px 8px 8px; border-radius: 999px; pointer-events: none; transform: translate(-50%, -70px); transition: transform .18s ease; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 .pull svg { width: 24px; height: 24px; }
 .pull circle { fill: none; stroke-width: 3; }
 .pull .pr-bg { stroke: rgba(255, 255, 255, .18); }
@@ -577,3 +577,12 @@ button { font-family: inherit; }
   .stage { height: 42vh; min-height: 150px; }
   .login { padding-top: 6vh; }
 }
+
+/* ---------- 弹窗/提示对比度修复（2.3.3）：固定深底配白字，浅色模式下
+   浅色文字（黄/浅蓝/浅红）在浅底上换深色，保证两种模式都清晰 ---------- */
+.lt .flag { color: #9a6206; background: rgba(255, 176, 74, .20); border-color: rgba(154, 98, 6, .40); }
+.lt .seat.on span, .lt .topview-btn.on { color: var(--ontxt); }
+.lt #verifyErr, .lt #gateErr { color: #c22727 !important; }
+.lt .nb-menu button:active, .lt .mini-btn:active { background: rgba(0, 0, 0, .06); }
+.fm-tag.st-warn { color: #ffcf7a; }
+.lt .fm-tag.st-warn { color: #b97a06; }
