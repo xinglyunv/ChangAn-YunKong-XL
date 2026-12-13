@@ -35,7 +35,8 @@
   var toastTimer = null;
   function toast(msg) {
     var t = $('toast'); if (!t) return;
-    t.textContent = msg; t.classList.add('show');
+    t.style.color = '#fff'; t.style.background = 'rgba(28,30,36,.96)';
+    t.textContent = msg; t.classList.remove('hidden'); t.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
   }
@@ -195,6 +196,7 @@
       '.sheet-x{width:30px;height:30px;border-radius:50%;border:1px solid var(--cb);background:var(--cd);color:var(--t2);font-size:15px;cursor:pointer}',
       '.sheet-body{flex:1;overflow-y:auto;padding:0 18px 24px;-webkit-overflow-scrolling:touch;touch-action:pan-y}',
       '.sheet-body .pano-grid{margin-top:0}',
+      '#toast{color:#fff!important;background:rgba(28,30,36,.96)!important}',
       '#toast lord-icon{width:20px;height:20px;flex:none;vertical-align:-4px;margin-right:6px}'
     ];
     var st = document.createElement('style');
@@ -407,7 +409,7 @@
     }
     var t0 = Date.now();
     var res;
-    try { res = await CA.call('air', { carId: extra.carId, open: open, channel: chan, temp: temp, pin: pin }, { _w: 1 }); }
+    try { res = await CA.call('air', { carId: extra.carId, open: open, channel: chan, temp: temp, pin: pin }, { _w: 1, _verified: !!(opts && opts._verified) }); }
     catch (e) { res = { ok: false, message: e.message || '空调操作失败' }; }
     pushDiag((chan === 'official' ? '官方' : '开放') + ' · ' + (open ? '开' : '关') + ' · ' + temp + '℃ · ' + (res.ok ? (res.result || '已下发') : (res.message || '失败')));
     if (!res.ok) {
@@ -434,10 +436,22 @@
     var deadline = t0 + CTRL_TOTAL_MS;
     var res;
     // 底层 promise 单独记一份结果：race 超时时它可能刚好在时限边上返回了“已下发”。
-    var ctrlP = CA.call('control', extra, { _w: 1 });
+    var ctrlP = CA.call('control', extra, { _w: 1, _verified: !!(opts && opts._verified) });
     var ctrlDone = null, ctrlErr = null;
     ctrlP.then(function (r) { ctrlDone = r; }, function (e) { ctrlErr = e; });
-    try { res = await raceMs(ctrlP, deadline - Date.now()); }
+    try {
+      // 校验弹窗开着时不计控车时限：用户发码输码常超 30 秒，时限先炸会
+      // 报控制超时、弹窗里校验完指令又迟到执行。弹窗关后给足整单时限。
+      res = await (async function () {
+        while (true) {
+          if (ctrlDone) return ctrlDone;
+          if (ctrlErr) throw ctrlErr;
+          if (CA.vp && CA.vp()) { deadline = Date.now() + CTRL_TOTAL_MS; await sleep(200); continue; }
+          if (Date.now() >= deadline) { var te = new Error('timeout'); te._raceTimeout = true; throw te; }
+          await sleep(100);
+        }
+      })();
+    }
     catch (e) {
       if (e && e._raceTimeout) {
         // race 炸了不等于指令没下发：底层 controlExecute 可能刚好在时限边上

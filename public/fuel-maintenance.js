@@ -59,7 +59,7 @@
   }
   function toast(msg) {
     var t = $('toast'); if (!t) return;
-    t.textContent = msg; t.classList.add('show'); t.classList.remove('hidden');
+    t.style.color = '#fff'; t.style.background = 'rgba(28,30,36,.96)'; t.textContent = msg; t.classList.add('show'); t.classList.remove('hidden');
     setTimeout(function () { t.classList.remove('show'); }, 2600);
   }
 

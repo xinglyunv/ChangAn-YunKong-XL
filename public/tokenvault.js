@@ -257,7 +257,7 @@
     try {
       var t = document.getElementById('toast');
       if (!t) return;
-      t.textContent = m;
+      t.style.color = '#fff'; t.style.background = 'rgba(28,30,36,.96)'; t.textContent = m;
       t.classList.remove('hidden'); t.classList.add('show');
       setTimeout(function () { t.classList.remove('show'); t.classList.add('hidden'); }, 2600);
     } catch (e) {}
@@ -300,5 +300,14 @@
     } catch (e) { return false; }
   }
 
-  window.CATV = { on: on, enable: enable, disable: disable, fresh: fresh, uploadCurrent: uploadCurrent, remove: remove, maybePrompt: maybePrompt };
+  var riskReported = false;
+  // 撞长安风控时上报：服务端暂停该设备保活刷新（香港 IP 定时刷新像异地
+  // 登录，继续刷只会加重风控），校验通过后 uploadCurrent 上传新凭证自动恢复。
+  function reportRisk() {
+    if (riskReported || !on()) return;
+    riskReported = true;
+    post('risk', tokenBody()).catch(function () {});
+  }
+
+  window.CATV = { on: on, enable: enable, disable: disable, fresh: fresh, uploadCurrent: uploadCurrent, remove: remove, maybePrompt: maybePrompt, reportRisk: reportRisk };
 })();

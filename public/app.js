@@ -132,6 +132,7 @@
   var tT = null;
   function toast(msg) {
     var t = $('toast'); if (!t) return;
+    t.style.color = '#fff'; t.style.background = 'rgba(28,30,36,.96)';
     tc(t, msg); show(t); t.classList.add('show');
     clearTimeout(tT);
     tT = TO(function () { t.classList.remove('show'); hide(t); }, 2600);
@@ -249,13 +250,13 @@
       var r = await cc0(a, e, o); if (U) U.call(a, DN() - _t0, r);
       // 长安风控校验（「存在账户安全，请输入校验码」）：不再只 toast 原文，
       // 弹短信校验框走完重新登录后自动重试原请求一次。
-      if (r && !r.ok && needVerify(r.message) && a !== 'sendCode' && a !== 'login' && !(o && o._verified)) {
+      if (r && needVerifyRes(r) && a !== 'sendCode' && a !== 'login' && !(o && o._verified)) {
         if (await accountVerify()) return cc(a, e, Object.assign({}, o, { _verified: true }));
         return { ok: false, message: '已取消校验，这次操作没有执行' };
       }
       // 校验完重试仍被长安要求校验：短信登录没解开账号风控，别再只
       // toast 原文，明确告诉用户去官方 App 校验一次（2.3.5）。
-      if (r && !r.ok && needVerify(r.message) && o && o._verified) {
+      if (r && needVerifyRes(r) && o && o._verified) {
         return { ok: false, message: '校验后长安仍要求校验，这次操作没有执行。先去官方长安汽车 App 登录完成一次校验，再回来重试' };
       }
       return r;
@@ -269,12 +270,25 @@
     }
   }
   function needVerify(m) { return /校验码/.test(m || ''); }
+  // 风控文案不只在 message：控车/空调下发成功、操作记录回执失败时在
+  // _verdict（features209 waitRecord），也可能在 result/desc/raw.msg。
+  // 只认失败态（!ok 或 _verdictOk===false），成功回执不误弹。
+  function needVerifyRes(r) {
+    if (!r || (r.ok && r._verdictOk !== false)) return false;
+    return needVerify(r.message) || needVerify(r._verdict) || needVerify(r.result) ||
+      needVerify(r.desc) || needVerify(r.raw && (r.raw.msg || r.raw.message));
+  }
   /* 账户安全校验：长安官方接口风控要求输入校验码时触发。现有接口没有
      「带校验码重试」的参数先例（控车 pinVerifyCode 是 PIN 换的内部码，
      不是短信码），走已验证的短信登录流程：发码到登录手机号 → 输入 →
      重新登录换新凭证 → 调用方重试原请求。并发多个请求同时撞校验时
      共用同一次弹窗。手机号未知时引导去官方 App 校验或重新登录。 */
   var verifyPromise = null;
+  var verifySendBusy = false, verifySendCdUntil = 0;
+  var SMS_LIMIT_MSG = '今天短信验证码已发满了，明天再试；急用先去官方长安汽车 App 用密码登录完成一次校验，再回来重试';
+  function smsLimitHit() { return LG('changan_sms_limit_date') === todayStr(); }
+  function markSmsLimit() { LW('changan_sms_limit_date', todayStr()); }
+  function isSmsLimit(m) { return /上限|次数.*满|发送.*频繁|操作频繁/.test(m || ''); }
   // 发码/校验单独超时：cc0 直连 15 秒 + 代理 15 秒最坏要等半分钟，
   // 弹窗里等不起。10 秒没回就先报错恢复按钮，底层请求回来也无害。
   function verifyTimeout(p, msg) {
@@ -284,6 +298,7 @@
   }
   function accountVerify() {
     if (verifyPromise) return verifyPromise;
+    if (window.CATV && window.CATV.reportRisk) window.CATV.reportRisk();
     verifyPromise = new Promise(function (resolve) {
       // 全局加载遮罩（busyOverlay，z90）比弹窗（.modal，z80）层级高：
       // 控车/空调挂着遮罩 await cc、cc 又 await 本弹窗时，遮罩盖住弹窗
@@ -327,21 +342,44 @@
       }
       show(modal);
       var cd = 0, cdTimer = null;
-      sendBtn.disabled = false; tc(sendBtn, '发送校验码');
+      if (hasPhone && smsLimitHit()) {
+        sendBtn.disabled = true; tc(sendBtn, '今日已达上限'); tc(err, SMS_LIMIT_MSG);
+      } else if (hasPhone && DN() < verifySendCdUntil) {
+        cd = Math.ceil((verifySendCdUntil - DN()) / 1000);
+        sendBtn.disabled = true; tc(sendBtn, cd + 's 后重发');
+        cdTimer = setInterval(function () {
+          cd--;
+          if (cd <= 0) { clearInterval(cdTimer); if (!smsLimitHit()) { sendBtn.disabled = false; tc(sendBtn, '发送校验码'); } }
+          else tc(sendBtn, cd + 's 后重发');
+        }, 1000);
+      } else { sendBtn.disabled = false; tc(sendBtn, '发送校验码'); }
       sendBtn.onclick = async function () {
-        if (cd > 0) return;
+        if (cd > 0 || verifySendBusy || smsLimitHit()) return;
+        verifySendBusy = true;
         sendBtn.disabled = true; tc(sendBtn, '发送中…'); tc(err, '');
-        try {
-          var r = await verifyTimeout(cc0('sendCode', { phone: phone }), '发送失败，检查网络后重试');
-          if (!r.ok) { tc(err, /网络|timeout|fetch/i.test(r.message || '') ? '发送失败，检查网络后重试' : (r.message || '发送失败，请稍后再试')); sendBtn.disabled = false; tc(sendBtn, '发送校验码'); return; }
-          cd = 60; tc(sendBtn, cd + 's 后重发');
+        var startCd = function (sec) {
+          cd = sec; verifySendCdUntil = DN() + sec * 1000;
+          tc(sendBtn, cd + 's 后重发');
+          clearInterval(cdTimer);
           cdTimer = setInterval(function () {
             cd--;
-            if (cd <= 0) { clearInterval(cdTimer); sendBtn.disabled = false; tc(sendBtn, '发送校验码'); }
+            if (cd <= 0) { clearInterval(cdTimer); if (!smsLimitHit()) { sendBtn.disabled = false; tc(sendBtn, '发送校验码'); } }
             else tc(sendBtn, cd + 's 后重发');
           }, 1000);
+        };
+        try {
+          var r = await verifyTimeout(cc0('sendCode', { phone: phone }), '发送失败，检查网络后重试');
+          if (!r.ok) {
+            if (isSmsLimit(r.message)) { markSmsLimit(); tc(err, SMS_LIMIT_MSG); sendBtn.disabled = true; tc(sendBtn, '今日已达上限'); return; }
+            tc(err, /网络|timeout|fetch/i.test(r.message || '') ? '发送失败，检查网络后重试' : (r.message || '发送失败，请稍后再试'));
+            startCd(60); return;
+          }
+          startCd(60);
           inp.focus();
-        } catch (e2) { tc(err, e2.message || '发送失败，请稍后再试'); sendBtn.disabled = false; tc(sendBtn, '发送校验码'); }
+        } catch (e2) {
+          if (isSmsLimit(e2 && e2.message)) { markSmsLimit(); tc(err, SMS_LIMIT_MSG); sendBtn.disabled = true; tc(sendBtn, '今日已达上限'); return; }
+          tc(err, (e2 && e2.message) || '发送失败，请稍后再试'); startCd(60);
+        } finally { verifySendBusy = false; }
       };
       $('verifyCancel').onclick = function () { clearInterval(cdTimer); done(false); };
       okBtn.onclick = async function () {
@@ -382,7 +420,7 @@
     // d 为空或 d.net（直连网络层失败：超时/断网）时改走下面代理重试。
     // 原生调用后先同步内存态：原生刷新直接写了 localStorage，S 里还是旧 RT，
     // 代理再拿旧 RT 去刷会被长安拒绝。
-    if (window.ChanganDirect) { var C = window.ChanganDirect; var d = await C(action, extra); syncS(); if (d && !d.net) { applyNewTokens(d); if (!opts._retried && !d.ok && (d.relogin || (d.raw && (d.raw.code === 2 || d.raw.code === '2')) || /过期|失效|expired|invalid/i.test(d.message || ''))) { var fv = await freshVault(); if (fv === true) return cc(action, extra, { _retried: true }); if (fv === 'dead' && await recoverDeadVault()) return cc(action, extra, { _retried: true }); if (fv === 'dead' || (!fv && d.relogin)) sessionExpired(); } else if (d.relogin) sessionExpired(); return d; } }
+    if (window.ChanganDirect) { var C = window.ChanganDirect; var d = await C(action, extra); syncS(); if (d && d.net && (action === 'sendCode' || action === 'login')) return d; if (d && !d.net) { applyNewTokens(d); if (!opts._retried && !d.ok && (d.relogin || (d.raw && (d.raw.code === 2 || d.raw.code === '2')) || /过期|失效|expired|invalid/i.test(d.message || ''))) { var fv = await freshVault(); if (fv === true) return cc(action, extra, { _retried: true }); if (fv === 'dead' && await recoverDeadVault()) return cc(action, extra, { _retried: true }); if (fv === 'dead' || (!fv && d.relogin)) sessionExpired(); } else if (d.relogin) sessionExpired(); return d; } }
     var body = Object.assign({ action: action }, extra || {});
     if (S.token) body.token = S.token;
     if (S.refreshToken && action !== 'sendCode' && action !== 'login') body.refreshToken = S.refreshToken;
@@ -919,8 +957,9 @@
     try {
       var res = await cc('sendCode', { phone: phone });
       if (res.ok) { toast('验证码已发送'); startCountdown(btn); }
-      else { toast(res.message || '发送失败'); btn.disabled = false; }
-    } catch (e) { toast(e.message || '发送失败'); btn.disabled = false; }
+      else if (isSmsLimit(res.message)) { markSmsLimit(); toast(SMS_LIMIT_MSG); btn.disabled = true; tc(btn, '今日已达上限'); }
+      else { toast(res.message || '发送失败'); startCountdown(btn); }
+    } catch (e) { if (isSmsLimit(e && e.message)) { markSmsLimit(); toast(SMS_LIMIT_MSG); btn.disabled = true; tc(btn, '今日已达上限'); } else { toast(e.message || '发送失败'); startCountdown(btn); } }
   }
   async function doLogin() {
     var phone = $('phoneInput').value.trim();
@@ -2450,7 +2489,7 @@
   }
   // 2.0.9 桥：features209.js 经此调 App 内部（state / 调接口 / 切页 / 车型识别 / 刷新车况 / 空调开关）。
   try { if (window.__caUpdateReady) window.__caUpdateReady(); } catch (e) {} // 热更新健康握手：app.js 跑到这里算新版启动成功
-  window.CA = { st: S, call: cc, pane: sP, key: carModelKeyOf, rf: rS, rs: renderStatus, ta: toggleAir, ap: askPinP, v: VERSION, _testMarkOpRpm: markOpRpm };
+  window.CA = { st: S, call: cc, vp: function () { return !!verifyPromise; }, pane: sP, key: carModelKeyOf, rf: rS, rs: renderStatus, ta: toggleAir, ap: askPinP, v: VERSION, _testMarkOpRpm: markOpRpm };
   /* ---------- 启动 ---------- */
   function enterCachedApp() {
     if (!splash) return;

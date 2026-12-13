@@ -37,6 +37,7 @@ function makeFetch(env) {
         env.sendN = (env.sendN || 0) + 1;
         if (env.sendMode === 'hang') return new Promise(() => {});
         if (env.sendMode === 'fail-first' && env.sendN === 1) return json({ ok: false, message: '网络请求失败' });
+        if (env.sendMode === 'limit') return json({ ok: false, message: '发送验证码次数达到当日上限' });
         return json({ ok: true, message: '' });
       }
       if (a === 'login') {
@@ -44,6 +45,11 @@ function makeFetch(env) {
         return json({ ok: false, message: '验证码错误' });
       }
       if (a === 'status') return json({ ok: true, data: {} });
+      if (a === 'control') {
+        env.ctrlN = (env.ctrlN || 0) + 1;
+        if (env.ctrlMode === 'verdict' && env.ctrlN === 1) return json({ ok: true, result: '已下发', _verdict: '存在账户安全，请输入校验码', _verdictOk: false });
+        return json({ ok: true, result: '成功' });
+      }
       return json({ ok: true });
     }
     if (u.indexOf('/admin/api/') !== -1) return json({});
@@ -81,11 +87,11 @@ function makeFetch(env) {
   await sleep(200);
   check('调了发码接口', env.actions.indexOf('sendCode') !== -1, env.actions.join(','));
   check('发码失败显示人话错误', /发送失败，检查网络后重试/.test(doc.getElementById('verifyErr').textContent), doc.getElementById('verifyErr').textContent);
-  check('发码失败后发送按钮恢复可点', !doc.getElementById('verifySendBtn').disabled);
-  // 重试发送成功 → 倒计时
+  check('发码失败后进60秒冷却防烧额度', doc.getElementById('verifySendBtn').disabled && /s 后重发/.test(doc.getElementById('verifySendBtn').textContent));
+  // 冷却期内点发送不重复发码（防烧短信额度）
   doc.getElementById('verifySendBtn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   await sleep(200);
-  check('重试发码成功进倒计时', /s 后重发/.test(doc.getElementById('verifySendBtn').textContent), doc.getElementById('verifySendBtn').textContent);
+  check('冷却期内不重复发码', env.sendN === 1, 'sendN=' + env.sendN);
 
   // 填错码 → 报错不关框
   const inp = doc.getElementById('verifyInput');
@@ -125,8 +131,58 @@ function makeFetch(env) {
   check('发码中按钮禁用防重复点', d2.getElementById('verifySendBtn').disabled);
   await sleep(10200);
   check('发码超时显示人话错误', /发送失败，检查网络后重试/.test(d2.getElementById('verifyErr').textContent), d2.getElementById('verifyErr').textContent);
-  check('发码超时后按钮恢复可重试', !d2.getElementById('verifySendBtn').disabled && /发送校验码/.test(d2.getElementById('verifySendBtn').textContent));
+  check('发码超时后进冷却防重复发', d2.getElementById('verifySendBtn').disabled && /s 后重发/.test(d2.getElementById('verifySendBtn').textContent));
   check('超时后弹窗仍在、遮罩未挡', !modal2.classList.contains('hidden') && d2.getElementById('busyOverlay').classList.contains('hidden'));
+
+
+  // 场景三：控车下发 ok 但操作记录回执 _verdict 是校验文案 → 也必须弹窗+重试
+  const env3 = { calls: [], actions: [], carsN: 99, ctrlN: 0, ctrlMode: 'verdict' };
+  const dom3 = new JSDOM(HTML_SRC, { url: 'http://localhost/', pretendToBeVisual: true, runScripts: 'outside-only' });
+  const w3 = dom3.window, d3 = w3.document;
+  if (typeof w3.AbortSignal.timeout !== 'function') {
+    w3.AbortSignal.timeout = (ms) => { const c = new w3.AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
+  }
+  w3.fetch = makeFetch(env3);
+  w3.open = () => null;
+  w3.Changan3D = { setModel: () => {}, setCarState: () => {}, setVisible: () => {}, reset: () => {} };
+  w3.localStorage.setItem('changan_token', 'old-token');
+  w3.localStorage.setItem('changan_refresh', 'old-rt');
+  w3.localStorage.setItem('changan_phone', '13800000000');
+  w3.eval(APP_SRC);
+  await sleep(600);
+  const ctrlP = w3.CA.call('control', { carId: 'car1', cmd: 'WindowSlit', pin: '1234' });
+  await sleep(400);
+  const modal3 = d3.getElementById('verifyModal');
+  check('回执校验文案也弹出校验框', modal3 && !modal3.classList.contains('hidden'));
+  d3.getElementById('verifyInput').value = '123456';
+  d3.getElementById('verifyOk').dispatchEvent(new w3.MouseEvent('click', { bubbles: true }));
+  const ctrlRes = await ctrlP;
+  check('校验后控车自动重试成功', ctrlRes && ctrlRes.ok && env3.ctrlN === 2, JSON.stringify(ctrlRes) + ' ctrlN=' + env3.ctrlN);
+  check('toast 内联白字（旧样式缓存也不黑底黑字）', /rgb\(255, 255, 255\)|#fff/i.test(d3.getElementById('toast').style.color), d3.getElementById('toast').style.color);
+
+
+  // 场景四：短信当日上限 → 人话指引 + 发送按钮禁用 + 不重复发码
+  const env4 = { calls: [], actions: [], carsN: 0, sendMode: 'limit' };
+  const dom4 = new JSDOM(HTML_SRC, { url: 'http://localhost/', pretendToBeVisual: true, runScripts: 'outside-only' });
+  const w4 = dom4.window, d4 = w4.document;
+  if (typeof w4.AbortSignal.timeout !== 'function') {
+    w4.AbortSignal.timeout = (ms) => { const c = new w4.AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
+  }
+  w4.fetch = makeFetch(env4);
+  w4.open = () => null;
+  w4.Changan3D = { setModel: () => {}, setCarState: () => {}, setVisible: () => {}, reset: () => {} };
+  w4.localStorage.setItem('changan_token', 'old-token');
+  w4.localStorage.setItem('changan_refresh', 'old-rt');
+  w4.localStorage.setItem('changan_phone', '13800000000');
+  w4.eval(APP_SRC);
+  await sleep(600);
+  d4.getElementById('verifySendBtn').dispatchEvent(new w4.MouseEvent('click', { bubbles: true }));
+  await sleep(300);
+  check('上限时给人话指引', /今天短信验证码已发满了/.test(d4.getElementById('verifyErr').textContent) && /官方长安汽车 App/.test(d4.getElementById('verifyErr').textContent), d4.getElementById('verifyErr').textContent);
+  check('上限后发送按钮禁用', d4.getElementById('verifySendBtn').disabled && /今日已达上限/.test(d4.getElementById('verifySendBtn').textContent));
+  d4.getElementById('verifySendBtn').dispatchEvent(new w4.MouseEvent('click', { bubbles: true }));
+  await sleep(200);
+  check('上限后不重复发码', env4.sendN === 1, 'sendN=' + env4.sendN);
 
   const fails = results.filter((r) => !r.ok).length;
   console.log(fails ? `\n${fails} FAIL` : `\nALL PASS (${results.length})`);

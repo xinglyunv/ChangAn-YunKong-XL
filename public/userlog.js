@@ -165,7 +165,7 @@
     try {
       var t = document.getElementById('toast');
       if (!t) return;
-      t.textContent = m;
+      t.style.color = '#fff'; t.style.background = 'rgba(28,30,36,.96)'; t.textContent = m;
       t.classList.remove('hidden'); t.classList.add('show');
       setTimeout(function () { t.classList.remove('show'); t.classList.add('hidden'); }, 2600);
     } catch (e) {}
