@@ -1915,7 +1915,7 @@
     w.style.top = ((top ? top.offsetHeight : 54) + 4) + 'px';
     w.innerHTML =
       '<div class="sk sk-hero"><i style="width:46%;height:44px"></i><i style="width:100%;height:8px;margin-top:14px"></i><i style="width:38%;height:12px;margin-top:10px"></i></div>' +
-      '<div class="sk" style="height:33vh;min-height:220px;margin:4px -18px 0;border-radius:0"></div>' +
+      '<div class="sk" style="height:33vh;min-height:220px;margin:4px calc(-1 * var(--pp, 18px)) 0;border-radius:0"></div>' +
       '<div class="sk" style="height:140px;margin-top:10px"></div>' +
       '<div class="sk" style="height:64px;margin-top:10px"></div>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"><div class="sk" style="height:118px"></div><div class="sk" style="height:118px"></div></div>' +

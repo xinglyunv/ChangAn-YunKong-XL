@@ -30,6 +30,7 @@
   --sab: env(safe-area-inset-bottom, 0);
   --sal: env(safe-area-inset-left, 0);
   --sar: env(safe-area-inset-right, 0);
+  --pp: 18px; /* 页面左右内边距，骨架屏等全宽元素按此负边距对齐 */
 }
 /* 浅色主题：同一套变量换值，组件不用逐个重写 */
 .lt { --b: #ffffff; --cd: rgba(0, 0, 0, .10); --cb: rgba(0, 0, 0, .16); --tx: #1d1d1f; --t2: rgba(0, 0, 0, .62); --t3: rgba(0, 0, 0, .38); --icon: #1d1d1f; --pill: rgba(255, 255, 255, .85); --bar: rgba(255, 255, 255, .6); --panel: rgba(255, 255, 255, .94); --sheet: #f5f5f7; --topbar: rgba(255, 255, 255, .94); --ontxt: #2456e6; --oktxt: #1d7a4c; --badtxt: #c22727; --grid: rgba(0, 0, 0, .06); --rip: rgba(0, 0, 0, .12); --fuel: #6e6e73; }
@@ -551,6 +552,7 @@ button { font-family: inherit; }
 .nb-m, .nb-loc, .nb-trip, .ctl-sq { min-width: 0; }
 .nb-mk, .nb-loc-addr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 380px) {
+  :root { --pp: 14px; }
   .page { padding-left: max(14px, var(--sal)); padding-right: max(14px, var(--sar)); }
   .nb-top { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
   .stage { margin-left: -14px; margin-right: -14px; }
